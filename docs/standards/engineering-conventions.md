@@ -68,9 +68,9 @@ status codes, and error details. Follow them rather than copying them.
 ### Readability, Simplicity & Maintainability
 
 - **Simplicity, YAGNI & zero dead code**: Favor the simplest, flattest readable code that satisfies
-  the current PR's contract. Never add speculative abstractions, pass-through wrappers, unused
-  exports, or premature hooks/seams ahead of a real caller. Actively review and trim unnecessary
-  indirection before committing.
+  the current PR's contract. Never add speculative abstractions, unused parameters for hypothetical
+  future providers/callers, pass-through wrappers, unused exports, or premature hooks/seams ahead
+  of a real caller. Actively review and trim unnecessary indirection before committing.
 - **Promote shared contracts centrally**: When an error shape, contract union, or utility repeats
   across modules, promote it into its owning shared module (`api/src/errors/`,
   `api/src/middleware/`, `api/src/shared/`) with strong types—and reuse it in OpenAPI generation—
@@ -79,7 +79,14 @@ status codes, and error details. Follow them rather than copying them.
   every boundary (HTTP, webhooks, env, upstream responses) into narrow types and discriminated
   unions rather than passing loose optional bags downstream. Separate operational `AppError`
   failures from programmer/invariant violations—throw loudly on impossible states instead of
-  silently defaulting.
+  silently defaulting, and never expose internal env var names or config errors as client-facing
+  `AppError` messages.
+- **Refactor boundaries, not just file layout**: When splitting a module or extracting a variant or
+  helper, redesign the seam instead of mechanically moving code across files—pass already-narrowed,
+  non-optional inputs across the boundary rather than letting the extracted module re-read ambient
+  config or repeat defensive checks. If defensive `if (!x)` guards appear for a value guaranteed in
+  that state, tighten the upstream type (such as a discriminated union) instead of keeping
+  redundant runtime checks downstream, and trim any single-use wrapper left behind by the split.
 - **Object params for multi-arg or same-type inputs**: Any function taking more than 3
   parameters—or 2+ adjacent parameters of the same primitive type (e.g., `workspaceId`, `agentId`)—
   must accept a single typed object parameter (`{ workspaceId, agentId }`) to prevent silent
@@ -99,6 +106,9 @@ status codes, and error details. Follow them rather than copying them.
   customer-connected integrations. Keep transport/SDK adapters pure—when an adapter must support
   multiple providers or runtime modes (including an authorized mock/stub), isolate each variant in
   its own sibling module behind a thin selector facade so the real adapter carries zero mode state.
+  Configure global SDK singletons once (at startup or lazily once), never mutating global SDK state
+  on every request. Isolate callback/stream-to-Promise bridging into small flat helpers, and check
+  native SDK controls before hand-rolling wrappers or `as` casts on `unknown` responses.
 - **Bounded outbound I/O & failure hygiene**: Bound every external network/SDK call with an explicit
   total timeout (never unbounded per-hop timeouts across redirects/retries), cancel or consume
   unread response streams, disable blind auto-redirects (`redirect: 'manual'`) for internal services
