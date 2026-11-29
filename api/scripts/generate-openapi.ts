@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
 import { z } from 'zod';
+import { UPSTREAM_SERVICES } from '../src/errors/app-error.js';
 import {
   DEFAULT_AGENTS_LIMIT,
   DEFAULT_AGENTS_PAGE,
@@ -874,7 +875,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
           type: 'object',
           required: ['service'],
           properties: {
-            service: { type: 'string', enum: ['storage', 'ai_service', 'email'] },
+            service: { type: 'string', enum: [...UPSTREAM_SERVICES] },
           },
         },
         Meta: {
