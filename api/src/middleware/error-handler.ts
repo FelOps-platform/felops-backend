@@ -30,7 +30,7 @@ export function createErrorHandler(logger: Logger): ErrorRequestHandler {
       logger.warn(logContext, appError.message);
     }
 
-    const payload: { error: { code: string; details?: unknown[] } } = {
+    const payload: { error: { code: string; details?: readonly unknown[] } } = {
       error: {
         code: appError.code,
         ...(appError.details && appError.details.length > 0 ? { details: appError.details } : {}),
