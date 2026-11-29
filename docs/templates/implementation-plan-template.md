@@ -1,82 +1,79 @@
 # Implementation plan: [Short name]
 
-Status: Draft / Planned / In Progress / Awaiting input / Done
-Created: YYYY-MM-DD
-Feature brief: [optional link]
-Related issue: [optional link]
+- **Status:** Draft | Planned | In Progress | Awaiting input | Done
+- **Created:** YYYY-MM-DD · **Brief:** [optional link to brief.md] · **Issue:** [optional link]
 
-## 1. Goal
+Write for both fast human review and fresh-session agent execution: front-load judgment calls, keep shared rules once near the top, and make each PR slice self-contained. Use `###` subheadings, compact tables, bold lead-ins, and one idea per bullet — never pack inline pseudo-JSON or backtick clutter into prose.
 
-What will change and why? Keep this self-contained so a separate agent with zero chat history can implement directly from this file.
+## 1. Goal, scope & key decisions
 
-## 2. Authorization and scope
+1–2 sentences on what changes and why.
 
-- Authorized by:
-- In scope:
-- Out of scope:
-- Decisions still needed, if any:
+- **Out of scope:** [Deferred items]
+- **Owning docs:** [feature, API, contract, or ADR docs — cite them instead of copying full schemas]
+- **Code blueprints:** `api/src/modules/workspaces/` or `api/src/modules/auth/`, `api/tests/helpers/test-runtime.ts`
 
-A clear user request authorizes the work it describes. Do not add a redundant plan-approval step. Record unresolved decisions that need user input.
+### Key decisions
 
-## 3. Evidence, conventions, and golden blueprint
+Summarize non-obvious technical, product, or UI-alignment calls so reviewers can sign off quickly and fresh agents do not re-litigate settled choices:
 
-- Product constraints: `docs/project-context.md`
-- Owning feature/API docs: [links]
-- Golden module blueprint to follow: `api/src/modules/workspaces/` (simple CRUD+auth) or `api/src/modules/auth/` (multi-workflow+transactions)
-- Relevant ADRs or standards: `docs/standards/engineering-conventions.md`, `.agents/skills/express-api/SKILL.md`
+| Decision | Choice | Why |
+| --- | --- | --- |
+| [Topic] | [Chosen approach] | [1-line rationale or alignment source] |
 
-Do not invent a stack, dependency, or product requirement.
+## 2. Contracts & pre-deploy prerequisites
 
-## 4. API and data contracts
+### Endpoints
 
-### HTTP endpoints (omit if no HTTP changes)
+- **Auth:** [State shared auth and tenancy rules once here instead of repeating per row]
 
-| Method & Path | Auth | Request (Zod schema) | Success | Error codes |
-| --- | --- | --- | --- | --- |
-| `GET /api/v1/...` | `authenticate` / Public | `query` / `body` / `params` | `200 { data }` | `401`, `404`, `422` |
+| Method & Path | `operationId` | Success | Errors |
+| --- | --- | --- | --- |
+| `GET /api/v1/...` | `listThings` | `200` paginated list | `401`, `404`, `422` |
 
-### Data, transactions, and invariants
+### OpenAPI & pre-deploy prerequisites
 
-- Tables / columns touched (cite `api/src/database/`):
-- Tenant / ownership scoping (`workspaceId` or `ownerId`, non-members get `404 NOT_FOUND`):
-- Transaction boundaries (note any write that must commit even on error — return an outcome from `getDb().transaction(...)` and throw `AppError` outside):
-- New Infisical runtime env keys (if any — add to `api/src/config/env.ts` and `api/tests/helpers/test-runtime.ts`, never commit values):
+- **OpenAPI:** `docs/api/openapi.client.yaml` / `docs/api/openapi.internal.yaml` (never rename existing Apidog `operationId`s).
+- **Pre-deploy:** [New Infisical env keys (also wire in `api/src/config/env.ts` & `api/tests/helpers/test-runtime.ts`), DB migrations, or external account settings — or "None"].
 
-## 5. Affected files
+## 3. Shared invariants
 
-- Modify:
-- Create:
-- OpenAPI sync (`api/scripts/generate-openapi.ts` — list new/updated `operationId`s and schemas; never rename existing Apidog `operationId`s):
+Keep only cross-cutting rules that apply across multiple PRs (put endpoint-specific rules inside each PR slice below):
 
-## 6. Steps and atomic commit slices
+- **Data & field mapping:** [Tables in `api/src/database/`, zero/required migrations, and non-obvious DB-to-API column mappings or length caps]
+- **Tenancy & error details:** [Owner/workspace scoping, `404` `details.resource` values]
+- **Redaction:** [Internal or secret fields that must never appear in responses or logs]
+- **External I/O & transactions:** [Run outbound calls outside DB transactions; enforce bounded total timeouts]
 
-Group implementation into small, reviewable, independently verified commits:
+## 4. PR roadmap
 
-1. **Commit 1 (`docs(...)`):** Update owning feature/API docs (if contract changed) and verify `bash bin/check-backend-docs.sh`.
-2. **Commit 2 (`feat(<module>): ...`):** Implement schemas, mapper, repository (`tx: DbExecutor = getDb()`), service(s), controller (`getValidated`/`getAuthUser`), plain router mounted in `api/src/routes.ts`, and PGlite tests.
-3. **Commit 3 (`feat(openapi): ...`):** Register endpoints in `api/scripts/generate-openapi.ts`, run `npm run openapi:generate --prefix api` & `openapi:check`.
-4. **Commit 4 (`docs(work): ...`):** Update `docs/work/<slug>/` status + evidence and `docs/project-context.md` after fresh-eyes review.
+Implement one PR at a time. Each PR must be green on its own, with zero premature scaffolding for later PRs. Keep each slice self-contained so a reviewer or fresh agent does not jump across sections:
 
-## 7. Test matrix & verification
+### PR 1 — [Short title] (`<branch>`) — Pending | Done
 
-List exact behaviors to verify via `createTestRuntime()` (`beforeAll`) + `runtime.reset()` (`beforeEach`) — never write `InMemory*Repository` fakes:
+- **Delivers:** [Concise summary of deliverables]
+- **Reuses / exports:** [Key modules or helpers this PR builds for later PRs, or reuses from earlier PRs]
+- **Behavior & edge cases:**
+  - [Slice-specific rules, mount paths, atomic SQL, cleanup, or OpenAPI additions]
+- **Areas:** `api/src/...`, `docs/...`
+- **Test focus:** [PGlite (`createTestRuntime()` + `runtime.reset()`) and unit scenarios for this PR]
 
-- Unit / service tests (happy path, scoping, edge cases, transaction rollback / commit behavior):
-- HTTP integration tests (status codes, `{ data }` / `{ error: { code, details? } }` envelopes, auth `401`, non-member `404`, validation `422`):
+### PR 2 — [Short title] (`<branch>`) — Pending
 
-| Check | Command |
-| --- | --- |
-| Lint & typecheck | `npm run lint --prefix api && npm run typecheck --prefix api` |
-| Build & PGlite tests | `npm run build --prefix api && npm test --prefix api` |
-| OpenAPI sync | `npm run openapi:check --prefix api` |
-| Docs & harness | `bash bin/check-backend-docs.sh && bash bin/check-agent-workflow.sh` |
+- **Delivers:** [Concise summary]
+- **Reuses:** [Helpers/modules from earlier PRs]
+- **Behavior & edge cases:**
+  - [Slice-specific rules and edge cases]
+- **Areas:** `api/src/...`
+- **Test focus:** [Key scenarios for this PR]
 
-## 8. Risks and rollback
+## 5. Verification, risks & rollback
 
-- Risk:
-- Mitigation:
-- Rollback:
+- **Checks:** Standard suite in `AGENTS.md` (lint, format, typecheck, build, test, `openapi:check`, docs/harness checks) plus a fresh-eyes `reviewer` pass per PR.
+- **Risks & mitigations:**
+  - **[Risk]:** [Mitigation]
+- **Rollback:** [How to revert safely]
 
-## 9. Completion evidence
+### Completion evidence
 
-Record exact commands run, outcomes, commit hashes, and fresh-eyes review findings resolved. Mark Done only when acceptance criteria and checks pass.
+- **PR 1 (`<branch>`):** Record verification outcomes and review status once complete. Mark `Done` only when acceptance criteria and checks pass.

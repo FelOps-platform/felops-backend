@@ -7,12 +7,13 @@ description: "Use for feature-sized or risky work that needs a written plan: cre
 
 Write `docs/work/<issue-id-or-short-slug>/plan.md` from
 [`docs/templates/implementation-plan-template.md`](../../../docs/templates/implementation-plan-template.md),
-next to `brief.md`. Make the plan mechanical and self-contained for a fresh-context or smaller agent:
+next to a crisp, plain-language `brief.md` ([`feature-template.md`](../../../docs/templates/feature-template.md)).
 
-- Cite the live golden blueprint (`api/src/modules/workspaces/` or `api/src/modules/auth/`) and `docs/standards/engineering-conventions.md` instead of abstract prose.
-- Record any alignment gaps across backend docs, tickets, and UI designs explicitly so conflicts are resolved before implementation.
-- Specify exact HTTP/webhook contracts (method, path, auth, Zod request shape, response envelope, error codes) and exact file paths to create or modify.
-- Spell out database/transaction invariants, duplicate/concurrent request handling, partial-failure compensating cleanup, out-of-order async event behavior, and bounded total timeouts for outbound I/O explicitly.
-- List any pre-deploy prerequisites (new Infisical env keys, migrations, or external account settings) and verify installed package/SDK APIs before locking design choices.
-- Slice large features into small, reviewable PRs and atomic commit slices (each green on its own, with zero unused hooks or scaffolding for later PRs).
-- List exact high-signal PGlite test cases (`createTestRuntime()`), `api/scripts/generate-openapi.ts` updates (preserving stable Apidog `operationId`s), verification commands, risks, mitigations, and rollback without inventing stack or requirements.
+Apply these principles so human reviewers can approve fast and fresh-context agents can implement cleanly without guessing:
+
+1. **Split by audience:** Keep `brief.md` product-focused and plain-language (matching each expected flow to an observable acceptance criterion, omitting generic process boilerplate). Put technical choices, contracts, and invariants in `plan.md`.
+2. **Front-load judgment calls:** Put non-obvious technical, trade-off, and UI/ticket/doc alignment decisions in a compact `Key decisions` table at the top of `plan.md` so humans can review them immediately and fresh agents do not overturn settled choices.
+3. **Organize slice-first:** State shared contracts (endpoint table, `operationId`s, OpenAPI, pre-deploy prerequisites) and cross-cutting invariants once near the top, then make each `PR` slice self-contained (deliverables, reused/exported helpers, slice-specific edge cases, affected areas, and test focus together) so nobody cross-references four sections to build or review one PR.
+4. **Call out traps and exact exports, not boilerplate:** Spell out non-obvious DB-to-API column mappings, column length caps, route mount boundaries (e.g., outside `/api/v1`), error `details` shapes, duplicate/concurrent guards, compensating cleanup, out-of-order async handling, bounded timeouts, and existing helpers to reuse. Cite owning docs and golden blueprints (`api/src/modules/workspaces/`, `api/src/modules/auth/`) instead of repeating full DTO schemas, conventions, or `AGENTS.md` check tables.
+5. **Write clean Markdown:** Use bulleted metadata headers, `###` subheadings, compact non-wrapping tables, bold lead-ins, and one idea per bullet. Avoid dense semicolon-packed paragraphs, inline pseudo-JSON in prose, and backtick clutter on a single line.
+6. **Verify and scope honestly:** Verify installed SDK/library APIs before locking designs, slice large work into small independently green PRs with zero premature scaffolding for later PRs, and avoid speculative filename walls or pre-scripted commit titles.

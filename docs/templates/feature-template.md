@@ -1,62 +1,35 @@
 # Feature brief: [Short name]
 
-Status: Draft / Planned / In Progress / Awaiting input / Done
-Created: YYYY-MM-DD
-Related issue: [optional link]
+- **Status:** Draft | Planned | In Progress | Awaiting input | Done
+- **Created:** YYYY-MM-DD · **Issue:** [optional link]
 
-## Problem and context
+Keep this brief plain-language and focused on **what** and **why** for human reviewers. Put technical contracts, decisions, and invariants in `plan.md`, and keep one idea per bullet.
 
-What user need or technical problem does this address? Cite docs/project-context.md or other evidence where useful.
+## Context & goal
 
-## Goal and non-goals
+2–3 short sentences explaining the user or product problem and what "done" unlocks.
 
-### Goal
+## Non-goals
 
-- [Observable outcome]
-
-### Non-goals
-
-- [Out-of-scope behavior]
+- [Explicitly out-of-scope item]
 
 ## Expected behavior
 
-Describe the user-visible or system behavior in plain language.
+1. **[Short flow title]:** Plain-language user or system flow.
+2. **[Failure or recovery flow]:** Key error or fallback behavior.
 
 ## Acceptance criteria
 
-- [ ] [Observable result]
-- [ ] [Error or edge behavior]
+Write one observable, product-level criterion for each expected behavior and critical safety guarantee (omit generic repo process checks already required by `AGENTS.md`):
 
-## Backend workflow design (when relevant)
+- [ ] [Observable product outcome]
+- [ ] [Key security, isolation, or failure-recovery guarantee]
 
-Link the sprint HLD in `docs/` and write a short workflow LLD here or link
-its existing backend document. Use the component names from that architecture.
+## References
 
-- Main sequence: numbered steps across API Server, AI Service, and external
-  systems as relevant. The Backend supplies tools in the incoming turn context
-  and executes tool calls.
-- API endpoints: method, path, request, success response, and errors.
-- Data model: entities, key fields, workspace ownership, and state transitions.
-- Failure cases: the important failures, timeouts, and permission errors; link
-  each to its sequence step, user-visible result, and cleanup.
-- Deferred scope: what this sprint deliberately leaves for later.
-
-## Impacted areas
-
-- User flows:
-- APIs or integrations:
-- Data and privacy:
-- Permissions:
-
-## Risks and constraints
-
-- [Relevant concern]
+- [Link to plan.md]
+- [Owning feature / API / ADR doc]
 
 ## Open decisions
 
-Ask only questions whose answers materially change scope, behavior, or risk.
-
-## Evidence needed
-
-- [ ] Focused checks
-- [ ] Manual evidence, if needed
+None (or list only unresolved product/scope questions that block sign-off).
