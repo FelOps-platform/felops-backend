@@ -101,10 +101,11 @@ Implement one slice at a time (each independently green, zero premature scaffold
 
 ### Slice 2 — AI Webhooks (`feat/ai-webhooks`)
 
-- [ ] **Pending** · **Depends on:** Slice 1 · **Satisfies:** `AC-4`, `AC-7 (partial — internal OpenAPI)`
+- [x] **Done** · **Depends on:** Slice 1 · **Satisfies:** `AC-4`, `AC-7 (partial — internal OpenAPI)`
 - **Scope:** `AI_IDENTITY_TOKEN` auth middleware, `POST /webhooks/ai` receiver + dedup cache, `ingestion.status` handler + mock completion wiring, `openapi.internal.yaml` generation.
-- **Areas:** `app.ts`, `middleware/`, `infra/ai-service/`, `modules/webhooks/`, `modules/knowledge/`, `scripts/generate-openapi.ts`, `docs/api/openapi.internal.yaml`.
-- **Key tests:** `401` token mismatch, `ready`/`failed` + 1000-char truncation, stale `processing` non-regression, deleted source `204`, duplicate `event_id`, unknown event `204`, malformed `422`.
+- **Areas:** `app.ts`, `server.ts`, `middleware/`, `infra/ai-service/`, `modules/webhooks/`, `modules/knowledge/`, `scripts/generate-openapi.ts`, `docs/api/openapi.internal.yaml`.
+- **Key tests:** `401` token mismatch, `400`/`413` body errors, `ready`/`failed` + 1000-char truncation, stale `processing` non-regression, deleted source & cross-workspace `204`, duplicate `event_id` + retry-after-failure, unknown event `204`, malformed `422`, `AI_SERVICE_MODE=mock` completion & purge cancellation.
+- **Session notes:** Verified lint, format, typecheck, build, 14 test files / 69 tests, `openapi:check` (client + internal), docs/harness checks, and fresh-eyes review pass.
 
 ### Slice 3 — Knowledge Manage (`feat/knowledge-manage`)
 
