@@ -12,58 +12,69 @@ Agent source assignments are configured in [Agents](agents.md).
 
 - **Where:** Workspace Knowledge page.
 - **Flow:**
-  1. The frontend sends `GET /workspaces/{workspace_id}/knowledge?page=1&limit=20&search=&type=&status=` and loads a paginated workspace source library.
-  2. The frontend shows source name, type, availability, date, and source actions.
-  3. Availability is `Ready`, `Processing`, or `Failed`.
-  4. Search and filters narrow the list.
-  5. The frontend shows the assigned agent count and removal option.
-  6. The list is sorted by newest first.
+  1. The frontend sends `GET /api/v1/workspaces/{workspace_id}/knowledge?page=1&limit=20&search=&type=&status=` and loads a paginated workspace source library.
+  2. Each row returns `id`, `name`, `description`, `type`, `availability`, `assignedAgentsCount`, `createdAt`, and `updatedAt`.
+  3. Availability is `ready`, `processing`, or `failed`.
+  4. Search and filters (`type` in `pdf | docx | txt | url`, `status` in `ready | processing | failed`) narrow the list; empty query values are treated as omitted.
+  5. The list is sorted by newest first (`created_at DESC, id DESC`).
+
+### View source detail
+
+- **Where:** Source Availability modal (`More` action on a knowledge row) and post-upload status polling.
+- **Flow:**
+  1. The frontend sends `GET /api/v1/workspaces/{workspace_id}/knowledge/{source_id}`.
+  2. The Backend returns the source metadata (`id`, `name`, `description`, `type`, `availability`, `url`, `errorMessage`, `assignedAgentsCount`, `createdAt`, `updatedAt`) along with `assignedAgents: [{ id, name }]` sorted by agent name.
+- **Errors:**
+  - `404 NOT_FOUND`: the workspace (`workspace`) or source (`knowledge_source`) does not exist.
 
 ### Add a source
 
 - **Where:** Workspace Knowledge page.
 - **Flow:**
   1. The user selects a file upload or website URL.
-  2. Files must be PDF, DOCX, or TXT up to 10 MB.
-  3. A website URL must be publicly reachable.
+  2. Files must be PDF, DOCX, or TXT up to 10 MB (sent via `multipart/form-data`).
+  3. A website URL must be publicly reachable (`http`/`https`, sent via `application/json` or `multipart/form-data`). The Backend normalizes the URL, blocks private/loopback IPs (SSRF protection), and performs a bounded reachability check (lightweight `GET`, up to 5 SSRF-checked redirects, 5-second total budget).
   4. The user enters a source name and optional description.
-  5. The frontend sends `POST /workspaces/{workspace_id}/knowledge`.
+  5. The frontend sends `POST /api/v1/workspaces/{workspace_id}/knowledge`.
   6. The Backend validates, hashes the content, and checks for a duplicate.
   7. If the content exists, it returns `409 DUPLICATE_SOURCE` with `details` identifying the existing source.
   8. It does not create a source, ingest again, or overwrite the existing metadata.
-  9. Otherwise it stores a new source with a `source_id` and sends `POST /workspaces/{workspace_id}/knowledge-sources` to the AI Service with `source_id` and `ref`.
-  10. The AI Service starts ingestion and returns `202`.
-  11. The AI Service reports completion through `ingestion.status`; the source becomes `Ready` or `Failed`.
+  9. Otherwise it uploads file bytes to private object storage (for file sources), stores a new source with a `source_id`, and sends `POST /workspaces/{workspace_id}/knowledge-sources` to the AI Service with `source_id` and `ref` (target URL or short-lived 30-minute signed download URL).
+  10. The AI Service starts ingestion and returns `202`. The Backend returns `202 Accepted` with the created source summary (`availability: "processing"`).
+  11. The AI Service reports completion through `POST /webhooks/ai` (`ingestion.status`); the source becomes `ready` or `failed`.
 - **Errors:**
   - `409 DUPLICATE_SOURCE`: the content already exists in this workspace; `details` includes the existing source's `sourceId`, `name`, and `availability`.
-  - `422 VALIDATION_ERROR`: unsupported type, invalid URL, invalid file, or invalid source name.
+  - `422 VALIDATION_ERROR`: unsupported type, invalid/blocked/unreachable URL, invalid/empty file, or invalid source name.
   - `413 PAYLOAD_TOO_LARGE`: the file exceeds 10 MB.
-  - `503 UPSTREAM_UNAVAILABLE`: storage or the AI Service is unavailable; `details.service` identifies which one.
+  - `502 UPSTREAM_INVALID_RESPONSE`: the AI Service returned an unusable response.
+  - `503 UPSTREAM_UNAVAILABLE`: storage or the AI Service is unavailable; `details.service` identifies which one (`storage` or `ai_service`).
 
 ### Retry a failed source
 
-- **Where:** Knowledge table.
+- **Where:** Knowledge table (`Source Availability` modal) or failed-processing screen.
 - **Flow:**
-  1. The frontend sends `POST /workspaces/{workspace_id}/knowledge/{source_id}/retry`.
-  2. The Backend verifies the source is `Failed` and supplies a fresh `ref` when needed.
+  1. The frontend sends `POST /api/v1/workspaces/{workspace_id}/knowledge/{source_id}/retry`.
+  2. The Backend verifies the source is `failed`, atomically transitions it to `processing`, and supplies a fresh `ref` (new 30-minute signed download URL for files, or stored URL).
   3. The Backend sends `POST /workspaces/{workspace_id}/knowledge-sources/{source_id}/retry` to the AI Service.
-  4. The AI Service re-queues ingestion and returns `202`.
-  5. The source returns to `Processing`.
+  4. The AI Service re-queues ingestion and returns `202`. The Backend returns `202 Accepted` with the updated source summary (`availability: "processing"`).
+  5. If storage signing or AI Service dispatch fails, the Backend restores the source to `failed` with its prior `errorMessage`.
 - **Errors:**
   - `404 NOT_FOUND`: the workspace or source does not exist.
   - `409 SOURCE_NOT_FAILED`: the source is not failed.
-  - `503 UPSTREAM_UNAVAILABLE`: the AI Service is unavailable.
+  - `502 UPSTREAM_INVALID_RESPONSE`: the AI Service returned an unusable response.
+  - `503 UPSTREAM_UNAVAILABLE`: storage or the AI Service is unavailable.
 
 ### Remove a source
 
-- **Where:** Knowledge table; confirmation step.
+- **Where:** Knowledge table (`Source Availability` modal); confirmation step.
 - **Flow:**
   1. The confirmation names the source and warns that agent assignments will be removed.
-  2. The frontend sends `DELETE /workspaces/{workspace_id}/knowledge/{source_id}`.
+  2. The frontend sends `DELETE /api/v1/workspaces/{workspace_id}/knowledge/{source_id}`.
   3. The Backend sends `DELETE /workspaces/{workspace_id}/knowledge-sources/{source_id}` to the AI Service to purge the source vectors.
-  4. After a successful purge, the Backend deletes the source, its assignments, metadata, and private file object.
+  4. After a successful purge, the Backend deletes the source and its agent assignments (`ON DELETE CASCADE`), performs best-effort deletion of the private file object, and returns `204 No Content`.
 - **Errors:**
   - `404 NOT_FOUND`: the workspace or source does not exist.
+  - `502 UPSTREAM_INVALID_RESPONSE`: the AI Service returned an unusable response.
   - `503 UPSTREAM_UNAVAILABLE`: the AI Service is unavailable; the source and assignments remain and the delete can be retried.
 
 ## 2. Ingestion and retrieval
