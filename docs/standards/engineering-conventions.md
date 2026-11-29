@@ -25,55 +25,122 @@ status codes, and error details. Follow them rather than copying them.
 
 ### Constants & Magic Values
 
-- Extract non-obvious domain or protocol literals (TTLs, OTP lengths, retry/rate limits, pagination bounds, header/cookie names, error codes) into named `UPPER_SNAKE_CASE` constants or `as const` objects (prefer `as const` over TS `enum`).
-- **Colocate by default**: Place feature-specific constants in `api/src/modules/<feature>/<feature>.constants.ts`; use `api/src/shared/constants.ts` only for truly cross-cutting app constants. Never create a single catch-all global constants file.
-- **Env vs. Constants**: Values that vary by environment or ops config belong in `api/src/config/env.ts`, not `*.constants.ts`.
-- **No pointless extraction**: Do not extract trivial literals (`0`, `1`, `''`), standard HTTP status codes, or obvious single-use values.
+- Extract non-obvious domain or protocol literals (TTLs, OTP lengths, retry/rate limits, pagination
+  bounds, header/cookie names, error codes) into named `UPPER_SNAKE_CASE` constants or `as const`
+  objects (prefer `as const` over TS `enum`).
+- **Colocate by default**: Place feature-specific constants in
+  `api/src/modules/<feature>/<feature>.constants.ts`; use `api/src/shared/constants.ts` only for
+  truly cross-cutting app constants. Never create a single catch-all global constants file.
+- **Env vs. Constants**: Values that vary by environment or ops config belong in
+  `api/src/config/env.ts`, not `*.constants.ts`.
+- **No pointless extraction**: Do not extract trivial literals (`0`, `1`, `''`), standard HTTP
+  status codes, or single-use values/payloads. Extract a constant only when the value is
+  non-obvious, reused, or part of a shared contract.
 
 ### Dependencies & Standard Libraries
 
-- **Check Node built-ins and `api/package.json` first**: Before writing a utility or installing a package, check Node.js built-ins (`node:crypto`, `fetch`, `AbortSignal.timeout`, `structuredClone`, `URL`) and existing dependencies in `api/package.json`.
-- **Never hand-roll security, protocol, or parsing primitives**: Always use established, maintained libraries for cryptography, password hashing, JWT/OAuth handling, rate limiting, schema validation, and non-trivial parsing or timezone math.
-- **No packages for trivial helpers**: Do not install a dependency for a small, self-contained pure function (under ~15–20 lines) or add a package that overlaps with an already-installed library.
-- **Justify new dependencies**: Only add a new package to `api/package.json` when the problem warrants a library, the package is actively maintained with native TypeScript types, and no existing dependency already covers it.
+- **Check Node built-ins and `api/package.json` first**: Before writing a utility or installing a
+  package, check Node.js built-ins (`node:crypto`, `fetch`, `AbortSignal.timeout`,
+  `structuredClone`, `URL`) and existing dependencies in `api/package.json`.
+- **Never hand-roll security, protocol, or parsing primitives**: Always use established, maintained
+  libraries for cryptography, password hashing, JWT/OAuth handling, rate limiting, schema
+  validation, and non-trivial parsing or timezone math.
+- **No packages for trivial helpers**: Do not install a dependency for a small, self-contained pure
+  function (under ~15–20 lines) or add a package that overlaps with an already-installed library.
+- **Verify against installed versions**: Confirm SDK and library behavior against the installed
+  package's types and official docs rather than assuming from memory.
+- **Justify new dependencies**: Only add a new package to `api/package.json` when the problem
+  warrants a library, the package is actively maintained with native TypeScript types, and no
+  existing dependency already covers it.
 
 ### Functions vs. Classes
 
-- **Default to plain exported functions with zero `deps` threading**: Write routes (`export const <feature>Router = Router()`), controllers (`(req, res)`), services, repositories (`tx: DbExecutor = getDb()`), middleware, and utilities as plain named exported functions. Initialize runtime singletons once at startup (`loadEnv()`/`getConfig()`, `initDatabase()`/`getDb()`, `initLogger()`/`getLogger()`). Do **not** wrap routers, controllers, services, or repositories in `createX(deps)` factories or thread a `deps` object through layers.
-- **Reserve classes for `Error` hierarchies**: Use classes only for `AppError` subclasses; write plain exported functions everywhere else. Never write stateless controller, service, or repository classes, and never pass class methods unbound as callbacks.
+- **Default to plain exported functions with zero `deps` threading**: Write routes
+  (`export const <feature>Router = Router()`), controllers (`(req, res)`), services, repositories
+  (`tx: DbExecutor = getDb()`), middleware, and utilities as plain named exported functions.
+  Initialize runtime singletons once at startup (`loadEnv()`/`getConfig()`,
+  `initDatabase()`/`getDb()`, `initLogger()`/`getLogger()`). Do **not** wrap routers, controllers,
+  services, or repositories in `createX(deps)` factories or thread a `deps` object through layers.
+- **Reserve classes for `Error` hierarchies**: Use classes only for `AppError` subclasses; write
+  plain exported functions everywhere else. Never write stateless controller, service, or repository
+  classes, and never pass class methods unbound as callbacks.
 
-### Readability & Maintainability
+### Readability, Simplicity & Maintainability
 
-- **Object params for multi-arg or same-type inputs**: Any function taking more than 3 parameters—or 2+ adjacent parameters of the same primitive type (e.g., `workspaceId: string, agentId: string`)—must accept a single typed object parameter (`{ workspaceId, agentId }`) to prevent silent argument swaps.
+- **Simplicity, YAGNI & zero dead code**: Favor the simplest, flattest readable code that satisfies
+  the current PR's contract. Never add speculative abstractions, pass-through wrappers, unused
+  exports, or premature hooks/seams ahead of a real caller. Actively review and trim unnecessary
+  indirection before committing.
+- **Promote shared contracts centrally**: When an error shape, contract union, or utility repeats
+  across modules, promote it into its owning shared module (`api/src/errors/`,
+  `api/src/middleware/`, `api/src/shared/`) with strong types—and reuse it in OpenAPI generation—
+  instead of repeating raw constructors or module-local wrapper helpers.
+- **Parse at boundaries & fail fast on invariants**: Parse and normalize untrusted input once at
+  every boundary (HTTP, webhooks, env, upstream responses) into narrow types and discriminated
+  unions rather than passing loose optional bags downstream. Separate operational `AppError`
+  failures from programmer/invariant violations—throw loudly on impossible states instead of
+  silently defaulting.
+- **Object params for multi-arg or same-type inputs**: Any function taking more than 3
+  parameters—or 2+ adjacent parameters of the same primitive type (e.g., `workspaceId`, `agentId`)—
+  must accept a single typed object parameter (`{ workspaceId, agentId }`) to prevent silent
+  argument swaps.
 - **Explicit data-access naming contract**:
   - `findX(...)` returns `X | null` (absence is valid).
   - `getX(...)` returns `X` or throws `NotFoundError` (never returns `null`).
   - `assertX(...)` returns `void` or throws a domain `AppError`.
   - Prefix booleans with `is`, `has`, `can`, or `should`.
-- **Flat control flow**: Prefer early returns and guard clauses at the top of functions; keep nesting to at most 2–3 levels and avoid deep `if/else` blocks.
-- **Cohesive functions & zero copy-paste duplication**: Split functions that mix orchestration with low-level mapping or exceed ~50 lines, and split multi-workflow services (> ~250 lines) into `modules/<feature>/services/<workflow>.service.ts`. Before writing a helper, query, or guard, check `middleware/`, `errors/`, and existing module helpers—never duplicate the same logic (e.g. `getAuthUser`, `getValidated`, OTP issuance/verification) across files. Extract shared cross-module abstractions once a pattern repeats across modules, and extract shared intra-module helpers as soon as two workflows share security-critical logic.
-- **No test-conditioned code in `api/src/`**: Never branch on `NODE_ENV === 'test'`, define `TEST_*` constants, or add test-only bypass flags in production source. Keep production code environment-agnostic; explicit dependency-injection and reset seams used by bootstrap/tests (such as `initConfig`, `setDatabase`, and `clearAuthStores`) are allowed. Mock slow/external boundaries (such as Argon2id or EmailJS) inside `api/tests/` via `vi.mock`.
-- **No duplicate repository wrappers, fake repositories, or import-time I/O**: Define each repository query once as a plain exported function accepting `tx: DbExecutor = getDb()` (never duplicate queries as both standalone functions and class methods). Never execute network/DB I/O at module import time (no top-level `await` in `config/env.ts` or eager `new Pool(...)` in `config/db.ts`). Never write `InMemory*Repository` test clones—use `api/tests/helpers/test-runtime.ts` (`@electric-sql/pglite` + real Drizzle migrations) so tests execute real PostgreSQL SQL, constraints, and transactions.
-- **Transaction boundaries & rollback awareness**: Never throw inside `getDb().transaction(...)` when a write inside that transaction (such as incrementing failed OTP attempts) must persist—return a discriminated outcome so PostgreSQL commits the write, then throw `AppError` outside. Keep CPU-heavy work (Argon2id hashing) and external I/O (email, HTTP calls) outside DB transactions so connections and row locks are released quickly.
-- **Schema-inferred types, shared PG error inspection, & bounded caches**: Derive repository row types from Drizzle (`typeof table.$inferSelect`) instead of hand-copying column interfaces that drift from `api/src/database/`. Inspect PostgreSQL SQLSTATE codes via `extractPgCode` and `PG_ERROR_CODES` in `src/errors/error-normalizer.ts` rather than writing local error-shape checks. Always cap in-memory `Map` stores with a max-entry limit and expiry pruning so untrusted input cannot grow memory unbounded.
-- **Platform `infra/` vs. product `integrations/`**: Place internal infrastructure clients (`infisical`, transactional `email`, storage) under `api/src/infra/`; reserve `modules/integrations/` strictly for customer-connected FelOps integrations.
-- **Avoid micro-files & unsafe `res.locals` casts**: Do not create 3–5 line constant or middleware files that just add file-hopping; colocate tiny module-local literals in their schema/mapper until a module needs a real constants file. Read validated input and auth context through typed helpers (`getValidated(res)`, `getAuthUser(res)`) rather than repeating `as` casts in controllers.
-- **Top-down file order & explicit boundary types**: Order files as imports → types/schemas → exported public functions → private helpers. Declare explicit return types on exported service, repository, and shared functions; rely on inference for local variables.
-- **Why-only comments & zero dead code**: Never comment what code literally does. Reserve comments for non-obvious invariants, security assumptions, workarounds, or ADR references. Delete unused exports and commented-out code immediately.
+- **Flat control flow & cohesive modules**: Prefer early returns and guard clauses (max 2–3 nesting
+  levels). Split functions that mix orchestration with low-level mapping or exceed ~50 lines, and
+  split multi-workflow services (> ~250 lines) into `modules/<feature>/services/<workflow>.service.ts`.
+  Reuse existing `middleware/`, `errors/`, and module helpers rather than copying logic; avoid
+  3–5 line micro-files that only add file-hopping.
+- **Pure adapters & isolated variants**: Place internal platform clients (`infisical`, transactional
+  `email`, storage, AI Service) under `api/src/infra/`; reserve `modules/integrations/` strictly for
+  customer-connected integrations. Keep transport/SDK adapters pure—when an adapter must support
+  multiple providers or runtime modes (including an authorized mock/stub), isolate each variant in
+  its own sibling module behind a thin selector facade so the real adapter carries zero mode state.
+- **Bounded outbound I/O & failure hygiene**: Bound every external network/SDK call with an explicit
+  total timeout (never unbounded per-hop timeouts across redirects/retries), cancel or consume
+  unread response streams, disable blind auto-redirects (`redirect: 'manual'`) for internal services
+  and untrusted URLs, and classify upstream failures consistently (transient/timeout/5xx/429 →
+  `503 UPSTREAM_UNAVAILABLE`; unusable/unexpected response → `502 UPSTREAM_INVALID_RESPONSE`).
+  Design explicit compensating cleanup or idempotent retry behavior for multi-step side effects.
+- **Transaction boundaries & rollback awareness**: Never throw inside `getDb().transaction(...)`
+  when a write inside that transaction must persist—return a discriminated outcome so PostgreSQL
+  commits the write, then throw `AppError` outside. Keep CPU-heavy work (Argon2id) and external I/O
+  outside DB transactions so connections and row locks are released quickly.
+- **Schema-inferred types, shared PG error inspection, & bounded caches**: Derive repository row
+  types from Drizzle (`typeof table.$inferSelect`) instead of hand-copying column interfaces.
+  Inspect PostgreSQL SQLSTATE codes via `extractPgCode` and `PG_ERROR_CODES` in
+  `src/errors/error-normalizer.ts`. Always cap in-memory `Map` stores with a max-entry limit and
+  expiry pruning.
+- **No test-conditioned code or fake repositories**: Never branch on `NODE_ENV === 'test'`, define
+  `TEST_*` constants, or add test-only bypass flags in `api/src/` (bootstrap/test reset seams such
+  as `initConfig`, `setDatabase`, and `clearAuthStores` are allowed). Never execute network/DB I/O
+  at module import time, and never write `InMemory*Repository` fakes—test observable behavior, error
+  envelopes, tenancy, concurrency, and failure paths against real PostgreSQL via
+  `api/tests/helpers/test-runtime.ts` (`PGlite`), grouping closely related assertions cleanly
+  instead of writing noisy single-assertion boilerplate.
+- **Top-down file order, typed boundaries, & why-only comments**: Order files as imports →
+  types/schemas → exported public functions → private helpers. Read validated input and auth context
+  through `getValidated(res)` and `getAuthUser(res)`. Declare explicit return types on exported
+  service, repository, and shared functions. Reserve comments for non-obvious invariants, security
+  assumptions, workarounds, or ADR references—never comment what code literally does.
 
 ### Quick Do / Don't (copy live blueprints)
 
-Before creating a new module, read the live blueprints: `api/src/modules/workspaces/` (minimal CRUD + bearer auth), `api/src/modules/auth/` (multi-workflow services + transactions), and `api/tests/helpers/test-runtime.ts` (PGlite setup).
+Before creating a new module, read the live blueprints: `api/src/modules/workspaces/` (minimal CRUD
++ auth), `api/src/modules/auth/` (multi-workflow services + transactions), and
+`api/tests/helpers/test-runtime.ts` (PGlite setup).
 
 | Area | Do | Don't |
 | --- | --- | --- |
-| Layers & wiring | Export plain `myRouter`, `(req, res)` handlers, plain service functions, and `findX(input, tx = getDb())` | Wrap routers/controllers/services in `createX(deps)` or thread `deps` through layers |
-| Repositories | Define each Drizzle query once as a plain exported function; infer row types via `typeof table.$inferSelect` | Duplicate queries across functions and classes, or hand-copy column interfaces |
-| Transactions | Return `{ isValid: false }` when a write must commit, then throw outside; keep hashing and external I/O outside `transaction(...)` | Throw inside `transaction(...)` after a write that must survive, or run Argon2id/email inside a tx |
-| Errors & stores | Use uniform `AppError` subclass `(message, code, details)` order, `extractPgCode`/`PG_ERROR_CODES`, and bounded in-memory `Map`s | Hand-roll `(err as { code?: string })` checks or leave module-level `Map` caches unbounded |
-| Controllers | Read inputs via `getValidated(res)` and `getAuthUser(res)` | Repeat `res.locals.X as ...` casts or import Drizzle/`config/db` |
-| Constants | Colocate in `<feature>.constants.ts` (or inline 1–2 literals in schema/mapper) | Create a 3-line constants file or a catch-all global constants dump |
-| Tests | Run real SQL + migrations on PGlite via `createTestRuntime()` in `beforeAll` + `runtime.reset()` in `beforeEach`; mock slow/external boundaries in `api/tests/` | Build `InMemory*Repository` fake DB clones, boot new PGlite per test, or add `NODE_ENV === 'test'` branches in `api/src/` |
+| Simplicity & scope | Write flat, minimal code for the current PR; trim dead indirection before committing | Add unused exports, premature hooks/seams, or single-use wrappers/payload constants |
+| Layers & wiring | Export plain routers, `(req, res)` handlers, services, and `findX(input, tx = getDb())` | Wrap layers in `createX(deps)` factories, thread `deps`, or write repository classes |
+| Shared contracts | Parse once at boundaries; promote recurring errors, unions, and helpers to `errors/`, `middleware/`, or `shared/` | Repeat raw `new AppError(status, ...)` calls, local wrappers, `res.locals` casts, or silent invariant defaults |
+| Adapters & I/O | Keep transport adapters pure; isolate alternate modes/providers; set total timeouts & cancel unused streams | Mix mock/stub state into real adapters, leave timeouts unbounded, or follow untrusted redirects blindly |
+| Transactions | Return a discriminated outcome when a write must persist; keep hashing and I/O outside `transaction(...)` | Throw inside a transaction after a write that must commit, or hold locks across network/CPU work |
+| Tests | Test observable contracts, tenancy, races, and cleanup on PGlite (`createTestRuntime()`) | Build `InMemory*Repository` fakes, branch on `NODE_ENV === 'test'`, or write noisy boilerplate tests |
 
 ## Data naming and types
 
@@ -123,12 +190,16 @@ See the [API outline](../api/api-design-outline.md) for the response rules.
 ## Documentation and maintenance
 
 Feature pages, API references, and schema changes follow the
-[documentation conventions](document-conventions.md); record durable decisions in [docs/adr](../adr/README.md).
-When a rule changes, update the owning document first; do not add a second copy to a skill, brief, or
-feature page.
+[documentation conventions](document-conventions.md); record durable decisions in
+[docs/adr](../adr/README.md). When a rule changes, update the owning document first; do not add a
+second copy to a skill, brief, or feature page.
 
 ### Commit Hygiene
 
-- **Split multi-concern work into cohesive, checked commits.** Do not lump documentation, shared framework/middleware scaffolding, external integrations, and multiple feature modules into a single monolithic commit.
-- Group each commit around one logical layer or concern (for example: design/convention docs → shared API foundation → integration adapter → feature module + tests → work-doc/context updates), keeping every commit passing its relevant checks.
+- **Split multi-concern work into cohesive, checked commits.** Do not lump documentation, shared
+  framework/middleware scaffolding, external integrations, and multiple feature modules into a
+  single monolithic commit.
+- Group each commit around one logical layer or concern (for example: design/convention docs →
+  shared API foundation → integration adapter → feature module + tests → work-doc/context updates),
+  keeping every commit passing its relevant checks.
 - Stage only the paths belonging to that unit; never commit plan-only work or failing code.

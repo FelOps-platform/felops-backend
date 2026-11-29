@@ -10,6 +10,7 @@ optional linked issue, changed behavior, relevant evidence, focused checks, docu
 security notes, risks, rollback, and the checklist.
 
 - Do not claim a check or review that was not completed.
+- For non-trivial PRs, include a brief risk-ordered review guide (highest-risk files first) and call out any pre-deploy prerequisites (new Infisical env keys, migrations, or external settings).
 - Check the full change set, including untracked files, for unrelated edits and secrets. Use
   `bash bin/diff.sh` for a terminal diff that includes untracked files.
 - Preparing a pull request is distinct from publishing it. Push, open, update, merge, or deploy only

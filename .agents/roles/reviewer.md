@@ -7,15 +7,12 @@ Tier: balanced by default; escalate only for demonstrated difficult issues (see 
 
 ## Check
 
-- **Correctness & transactions:** satisfies the plan and acceptance criteria? Check edge cases, concurrency races, and the PG rollback trap (flag throwing inside `getDb().transaction(...)` when a prior write must persist).
-- **Scope & commit hygiene:** diff stays within authorized scope; multi-concern work is split into cohesive, reviewable commits with no unrelated formatting or lockfile churn.
-- **Architecture & anti-duplication (`engineering-conventions.md` + `express-api`):**
-  - Plain exported functions across routes/controllers/services/repos—flag manual `deps` threading, router factories, or duplicate repository wrapper classes.
-  - Zero copy-pasted helpers across modules; controllers use `getValidated(res)`/`getAuthUser(res)` instead of raw `res.locals` casts; 2+ same-type primitive args use object params.
-  - Internal clients live in `api/src/infra/` (not `integrations/`); multi-workflow services (> ~250 lines) split cleanly; no import-time network/DB I/O; why-only comments on non-obvious invariants.
-- **Tests & clean production code:** verify real behavior against PGlite (`createTestRuntime()`) rather than `InMemory*Repository` fakes; flag any `NODE_ENV === 'test'` branches or test-only options inside `api/src/`. Cover error envelopes and tenant `404` isolation, and run checks when possible.
-- **Safety:** no secrets, destructive ops, PII/raw SQL in logs, weakened auth/authz, or enumeration leaks.
-- **OpenAPI & docs sync:** route/schema changes update `api/scripts/generate-openapi.ts`, preserve existing Apidog `operationId`s, and pass `npm run openapi:check --prefix api`. Significant changes update `docs/work/<slug>/` and owning docs (`bash bin/check-backend-docs.sh`). Missing docs or stale OpenAPI is a major finding.
+Inspect in risk order (contracts, auth/tenancy, concurrency, and failure paths before style) and ask whether complexity can be deleted before suggesting more layers:
+
+- **Correctness, concurrency & resilience:** satisfies the plan and acceptance criteria? Check edge cases, duplicate/concurrent races, PostgreSQL transaction rollback semantics, partial-failure compensating cleanup, bounded total I/O timeouts, stream cleanup, and redirect safety.
+- **Simplicity & architecture ([`engineering-conventions.md`](../../docs/standards/engineering-conventions.md) + `express-api`):** flag speculative abstractions, unused exports/seams ahead of a real caller, local wrappers duplicating shared contracts, alternate modes/stubs mixed into real adapters, layer/boundary violations, import-time I/O, and missing why-only comments on non-obvious invariants.
+- **Tests & production hygiene:** verify high-signal PGlite behavior tests covering error envelopes, tenant `404` isolation, and failure paths (no fake repositories, noisy boilerplate, or test-conditioned branches in `api/src/`). Run checks when possible.
+- **Scope, safety, OpenAPI & docs:** cohesive commits within scope with no unrelated churn; no secrets, PII/raw SQL in logs, weakened auth/authz, or enumeration leaks; route/schema changes pass `openapi:check` with stable Apidog `operationId`s and keep `docs/work/<slug>/` and owning docs synced (`check-backend-docs.sh`).
 
 ## Return
 

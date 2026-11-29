@@ -32,7 +32,7 @@ Server startup loads runtime secrets from Infisical (`api/.env.example` names bo
 - Clear requests authorize their stated scope; clarify only behavior/scope/risk ambiguity. Plan-only requests stop at the plan. Ask before expanding scope.
 - Flow: clarify → explore → plan (substantial work) → implement → verify → fresh review → ship, within Design → Implementation → Deployment ([`docs/delivery.md`](docs/delivery.md)).
 - Substantial work gets one self-contained `docs/work/<slug>/` folder ([`docs/work/README.md`](docs/work/README.md)); durable decisions go in `docs/adr/`. A fresh reviewer (never the implementer) reviews substantive changes.
-- Split multi-concern work into cohesive, checked local commits without asking (stage only its paths, check diff for secrets, never amend published history, never commit plan-only/failing work).
+- Split multi-concern work into small, reviewable PRs and cohesive, checked local commits without premature scaffolding (stage only its paths, check diff for secrets, never amend published history, never commit plan-only/failing work).
 - With a remote, fast-forward clean local default branch (`origin/HEAD`) at session start and before shipping. Push/merge/deploy only when requested; never reset, force, auto-stash, or discard others' edits.
 
 ## Routing (read on demand)
