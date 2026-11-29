@@ -2,6 +2,7 @@ import { createApp } from './app.js';
 import { closeDatabase, initDatabase } from './config/db.js';
 import { loadEnv } from './config/env.js';
 import { initLogger } from './config/logger.js';
+import { clearPendingMockIngestions } from './infra/ai-service/knowledge-mock-client.js';
 import { initObjectStorage } from './infra/storage/object-storage.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -48,6 +49,7 @@ async function start(): Promise<void> {
       if (closeErr) {
         logger.error({ err: closeErr }, 'Error closing HTTP server');
       }
+      clearPendingMockIngestions();
       try {
         await closeDatabase();
       } catch (poolErr) {

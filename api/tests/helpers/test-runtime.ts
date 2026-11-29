@@ -10,6 +10,10 @@ import { envSchema, initConfig } from '@/config/env.js';
 import type { EnvConfig } from '@/config/env.js';
 import { initLogger } from '@/config/logger.js';
 import { relations } from '@/database/relations.js';
+import {
+  clearPendingMockIngestions,
+  registerMockIngestionCompletionHandler,
+} from '@/infra/ai-service/knowledge-mock-client.js';
 import { sendPasswordResetCode, sendVerificationCode } from '@/infra/email/email-sender.js';
 import type { AuthCodeEmailInput } from '@/infra/email/email-sender.js';
 import { resetActionCatalog } from '@/modules/actions/action-catalog.js';
@@ -17,6 +21,7 @@ import { signAccessToken } from '@/modules/auth/auth.crypto.js';
 import { createUser } from '@/modules/auth/auth.repository.js';
 import type { UserRecord } from '@/modules/auth/auth.repository.js';
 import { clearAuthStores } from '@/modules/auth/auth.stores.js';
+import { clearWebhookStores } from '@/modules/webhooks/webhooks.stores.js';
 import { insertWorkspace } from '@/modules/workspaces/workspaces.repository.js';
 import type { WorkspaceRecord } from '@/modules/workspaces/workspaces.repository.js';
 
@@ -92,6 +97,8 @@ export async function createTestRuntime(): Promise<TestRuntime> {
   initTestConfig();
   clearAuthStores();
   resetActionCatalog();
+  clearWebhookStores();
+  registerMockIngestionCompletionHandler(null);
 
   const emailSender = createEmailRecorder();
   bindEmailMocks(emailSender);
@@ -124,11 +131,14 @@ export async function createTestRuntime(): Promise<TestRuntime> {
       initTestConfig();
       clearAuthStores();
       resetActionCatalog();
+      clearWebhookStores();
+      clearPendingMockIngestions();
       emailSender.clear();
       bindEmailMocks(emailSender);
       await pglite.exec(truncateSql);
     },
     close: async () => {
+      registerMockIngestionCompletionHandler(null);
       await pglite.close();
     },
   };
