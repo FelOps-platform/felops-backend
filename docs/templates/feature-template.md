@@ -20,10 +20,10 @@ Keep this brief plain-language and focused on **what** and **why** for human rev
 
 ## Acceptance criteria
 
-Write one observable, product-level criterion for each expected behavior and critical safety guarantee (omit generic repo process checks already required by `AGENTS.md`):
+Number each criterion (`AC-1`, `AC-2`, …) as an observable, testable product outcome matching the expected behaviors and critical safety guarantees (omit generic repo process checks already required by `AGENTS.md`):
 
-- [ ] [Observable product outcome]
-- [ ] [Key security, isolation, or failure-recovery guarantee]
+- [ ] **AC-1 ([Short label]):** [Observable outcome or Given/When/Then condition]
+- [ ] **AC-2 ([Short label]):** [Key isolation, validation, or failure-recovery guarantee]
 
 ## References
 

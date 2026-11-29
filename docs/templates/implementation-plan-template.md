@@ -3,14 +3,14 @@
 - **Status:** Draft | Planned | In Progress | Awaiting input | Done
 - **Created:** YYYY-MM-DD · **Brief:** [optional link to brief.md] · **Issue:** [optional link]
 
-Write for both fast human review and fresh-session agent execution: front-load judgment calls, keep shared rules once near the top, and make each PR slice self-contained. Use `###` subheadings, compact tables, bold lead-ins, and one idea per bullet — never pack inline pseudo-JSON or backtick clutter into prose.
+Write for both fast human review and fresh-session agent execution: front-load judgment calls, keep shared rules once near the top, and make each PR slice self-contained with explicit `AC-*` traceability. Use `###` subheadings, compact tables, bold lead-ins, and one idea per bullet — never pack inline pseudo-JSON or backtick clutter into prose.
 
 ## 1. Goal, scope & key decisions
 
 1–2 sentences on what changes and why.
 
 - **Out of scope:** [Deferred items]
-- **Owning docs:** [feature, API, contract, or ADR docs — cite them instead of copying full schemas]
+- **Owning docs:** [living feature, API, contract, or ADR docs — cite them instead of copying full schemas]
 - **Code blueprints:** `api/src/modules/workspaces/` or `api/src/modules/auth/`, `api/tests/helpers/test-runtime.ts`
 
 ### Key decisions
@@ -47,25 +47,27 @@ Keep only cross-cutting rules that apply across multiple PRs (put endpoint-speci
 
 ## 4. PR roadmap
 
-Implement one PR at a time. Each PR must be green on its own, with zero premature scaffolding for later PRs. Keep each slice self-contained so a reviewer or fresh agent does not jump across sections:
+Implement one PR at a time. Each PR must be green on its own, with zero premature scaffolding for later PRs. Keep each slice self-contained and trace it back to `brief.md` acceptance criteria:
 
 ### PR 1 — [Short title] (`<branch>`) — Pending | Done
 
+- **Satisfies:** [e.g., `Foundation for AC-1–AC-4` or `AC-1, AC-2`]
 - **Delivers:** [Concise summary of deliverables]
 - **Reuses / exports:** [Key modules or helpers this PR builds for later PRs, or reuses from earlier PRs]
 - **Behavior & edge cases:**
   - [Slice-specific rules, mount paths, atomic SQL, cleanup, or OpenAPI additions]
 - **Areas:** `api/src/...`, `docs/...`
-- **Test focus:** [PGlite (`createTestRuntime()` + `runtime.reset()`) and unit scenarios for this PR]
+- **Test focus:** [PGlite (`createTestRuntime()` + `runtime.reset()`) and unit scenarios proving the linked `AC-*` items]
 
 ### PR 2 — [Short title] (`<branch>`) — Pending
 
+- **Satisfies:** [`AC-...`]
 - **Delivers:** [Concise summary]
 - **Reuses:** [Helpers/modules from earlier PRs]
 - **Behavior & edge cases:**
   - [Slice-specific rules and edge cases]
 - **Areas:** `api/src/...`
-- **Test focus:** [Key scenarios for this PR]
+- **Test focus:** [Key scenarios proving the linked `AC-*` items]
 
 ## 5. Verification, risks & rollback
 
@@ -76,4 +78,4 @@ Implement one PR at a time. Each PR must be green on its own, with zero prematur
 
 ### Completion evidence
 
-- **PR 1 (`<branch>`):** Record verification outcomes and review status once complete. Mark `Done` only when acceptance criteria and checks pass.
+- **PR 1 (`<branch>`):** Record verification outcomes and review status once complete. Update specs/plan in the same PR if behavior changes; mark `Done` only when all `AC-*` items and checks pass.
