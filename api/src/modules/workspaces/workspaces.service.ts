@@ -1,10 +1,12 @@
 import { getDb } from '../../config/db.js';
+import type { DbExecutor } from '../../config/db.js';
 import { ConflictError, NotFoundError, UnauthorizedError } from '../../errors/app-error.js';
 import { toWorkspaceDto } from './workspaces.mapper.js';
 import type { WorkspaceDto } from './workspaces.mapper.js';
 import {
   countOwnedWorkspaces,
   findOwnedWorkspaceById,
+  hasOwnedWorkspace,
   insertWorkspace,
   listWorkspacesByOwner,
   lockWorkspaceOwner,
@@ -57,4 +59,19 @@ export async function getWorkspace(input: {
     ]);
   }
   return toWorkspaceDto(workspace);
+}
+
+export async function assertOwnedWorkspace(
+  input: { userId: number; workspaceId: number },
+  tx?: DbExecutor,
+): Promise<void> {
+  const isOwned = await hasOwnedWorkspace(
+    { workspaceId: input.workspaceId, ownerId: input.userId },
+    tx,
+  );
+  if (!isOwned) {
+    throw new NotFoundError('Workspace not found', 'NOT_FOUND', [
+      { resource: WORKSPACE_RESOURCE_NAME },
+    ]);
+  }
 }

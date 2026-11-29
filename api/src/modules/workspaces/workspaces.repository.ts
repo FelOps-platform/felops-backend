@@ -46,6 +46,19 @@ export async function findOwnedWorkspaceById(
   return row ? toWorkspaceRecord(row) : null;
 }
 
+export async function hasOwnedWorkspace(
+  input: { workspaceId: number; ownerId: number },
+  tx: DbExecutor = getDb(),
+): Promise<boolean> {
+  const rows = await tx
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(and(eq(workspaces.id, input.workspaceId), eq(workspaces.ownerId, input.ownerId)))
+    .limit(1);
+
+  return rows.length > 0;
+}
+
 export async function lockWorkspaceOwner(
   ownerId: number,
   tx: DbExecutor = getDb(),

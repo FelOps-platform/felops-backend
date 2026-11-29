@@ -3,6 +3,18 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
 import { z } from 'zod';
+import {
+  DEFAULT_AGENTS_LIMIT,
+  DEFAULT_AGENTS_PAGE,
+  MAX_AGENT_SEARCH_LENGTH,
+  MAX_AGENTS_LIMIT,
+} from '../src/modules/agents/agents.constants.js';
+import {
+  createAgentSchema,
+  replaceAgentActionsSchema,
+  replaceAgentKnowledgeSchema,
+  updateAgentSchema,
+} from '../src/modules/agents/agents.schemas.js';
 import { REFRESH_COOKIE_NAME } from '../src/modules/auth/auth.constants.js';
 import {
   passwordResetConfirmSchema,
@@ -14,6 +26,7 @@ import {
   verifyEmailSchema,
 } from '../src/modules/auth/auth.schemas.js';
 import { createWorkspaceSchema } from '../src/modules/workspaces/workspaces.schemas.js';
+import { PG_INT4_MAX } from '../src/shared/constants.js';
 
 const OUTPUT_PATH = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -98,6 +111,49 @@ const commonErrors = {
   '500': errorResponseRef('InternalError'),
 };
 
+function idPathParam(name: string) {
+  return {
+    name,
+    in: 'path',
+    required: true,
+    schema: { type: 'integer', minimum: 1, maximum: PG_INT4_MAX },
+  };
+}
+
+function queryParam(name: string, schema: Record<string, unknown>) {
+  return { name, in: 'query', required: false, schema };
+}
+
+function workspaceOrAgentNotFound() {
+  return multiErrorResponse('Workspace or agent not found', {
+    workspaceNotFound: {
+      summary: 'Workspace does not exist or caller is not the owner',
+      value: { error: { code: 'NOT_FOUND', details: [{ resource: 'workspace' }] } },
+    },
+    agentNotFound: {
+      summary: 'Agent does not exist in this workspace',
+      value: { error: { code: 'NOT_FOUND', details: [{ resource: 'agent' }] } },
+    },
+  });
+}
+
+function duplicateNameResponse() {
+  return {
+    description: 'An agent with this name already exists in the workspace',
+    content: inlineErrorContent('DUPLICATE_NAME'),
+  };
+}
+
+const sampleAgentDetail = {
+  id: 1,
+  name: 'Customer Experience',
+  instructions: 'Help customers resolve order questions.',
+  assignedActions: [],
+  assignedSources: [],
+  createdAt: '2026-11-29T12:00:00.000Z',
+  updatedAt: '2026-11-29T12:00:00.000Z',
+};
+
 export function buildClientOpenApiDocument(): Record<string, unknown> {
   return {
     openapi: '3.0.3',
@@ -105,7 +161,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
       title: 'FelOps Backend Client API',
       version: '1.0.0',
       description:
-        'Client-facing REST API for FelOps. Covers implemented Health, Authentication, and Workspace onboarding endpoints.',
+        'Client-facing REST API for FelOps. Covers implemented Health, Authentication, Workspace onboarding, and Agent management endpoints.',
     },
     servers: [
       { url: 'http://localhost:3000/api/v1', description: 'Local' },
@@ -118,6 +174,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
         description: 'Account registration, verification, sessions, and password reset',
       },
       { name: 'Workspaces', description: 'Owner-scoped workspace onboarding and selection' },
+      { name: 'Agents', description: 'Workspace-scoped AI agent configuration' },
     ],
     paths: {
       '/health': {
@@ -504,14 +561,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
           summary: 'Get workspace detail',
           operationId: 'getWorkspace',
           security: [{ userAccessToken: [] }],
-          parameters: [
-            {
-              name: 'workspaceId',
-              in: 'path',
-              required: true,
-              schema: { type: 'integer', minimum: 1, maximum: 2147483647 },
-            },
-          ],
+          parameters: [idPathParam('workspaceId')],
           responses: {
             '200': {
               description: 'Workspace detail',
@@ -521,6 +571,212 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             '404': errorResponseRef('NotFound'),
             '422': errorResponseRef('ValidationError'),
             '500': errorResponseRef('InternalError'),
+          },
+        },
+      },
+      '/workspaces/{workspaceId}/agents': {
+        get: {
+          tags: ['Agents'],
+          summary: 'List agents in a workspace',
+          operationId: 'listAgents',
+          security: [{ userAccessToken: [] }],
+          parameters: [
+            idPathParam('workspaceId'),
+            queryParam('page', {
+              type: 'integer',
+              minimum: 1,
+              maximum: PG_INT4_MAX,
+              default: DEFAULT_AGENTS_PAGE,
+            }),
+            queryParam('limit', {
+              type: 'integer',
+              minimum: 1,
+              maximum: MAX_AGENTS_LIMIT,
+              default: DEFAULT_AGENTS_LIMIT,
+            }),
+            queryParam('search', {
+              type: 'string',
+              maxLength: MAX_AGENT_SEARCH_LENGTH,
+              default: '',
+            }),
+          ],
+          responses: {
+            '200': {
+              description: 'Paginated workspace agent summaries ordered newest first',
+              content: jsonContent('AgentListResponse', {
+                data: [
+                  {
+                    id: 1,
+                    name: 'Customer Experience',
+                    instructionSummary: 'Help customers resolve order questions.',
+                    assignedActionsCount: 0,
+                    createdAt: '2026-11-29T12:00:00.000Z',
+                    updatedAt: '2026-11-29T12:00:00.000Z',
+                  },
+                ],
+                meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': notFoundResponse('workspace'),
+            '422': errorResponseRef('ValidationError'),
+            '500': errorResponseRef('InternalError'),
+          },
+        },
+        post: {
+          tags: ['Agents'],
+          summary: 'Create an agent in a workspace',
+          operationId: 'createAgent',
+          security: [{ userAccessToken: [] }],
+          parameters: [idPathParam('workspaceId')],
+          requestBody: {
+            required: true,
+            content: jsonContent('CreateAgentRequest', {
+              name: 'Customer Experience',
+              instructions: 'Help customers resolve order questions.',
+            }),
+          },
+          responses: {
+            '201': {
+              description: 'Agent created',
+              content: jsonContent('AgentDetailResponse', {
+                data: structuredClone(sampleAgentDetail),
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': notFoundResponse('workspace'),
+            '409': duplicateNameResponse(),
+            ...commonErrors,
+          },
+        },
+      },
+      '/workspaces/{workspaceId}/agents/{agentId}': {
+        get: {
+          tags: ['Agents'],
+          summary: 'Get agent detail',
+          operationId: 'getAgent',
+          security: [{ userAccessToken: [] }],
+          parameters: [idPathParam('workspaceId'), idPathParam('agentId')],
+          responses: {
+            '200': {
+              description: 'Agent detail with assigned actions and knowledge sources',
+              content: jsonContent('AgentDetailResponse', {
+                data: structuredClone(sampleAgentDetail),
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': workspaceOrAgentNotFound(),
+            '422': errorResponseRef('ValidationError'),
+            '500': errorResponseRef('InternalError'),
+          },
+        },
+        patch: {
+          tags: ['Agents'],
+          summary: 'Update agent basic information',
+          description:
+            'Partially updates agent name and/or instructions. At least one field must be provided.',
+          operationId: 'updateAgent',
+          security: [{ userAccessToken: [] }],
+          parameters: [idPathParam('workspaceId'), idPathParam('agentId')],
+          requestBody: {
+            required: true,
+            content: jsonContent('UpdateAgentRequest', {
+              name: 'Support Specialist',
+              instructions: 'Assist customers with returns and refunds.',
+            }),
+          },
+          responses: {
+            '204': { description: 'Agent updated' },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': workspaceOrAgentNotFound(),
+            '409': duplicateNameResponse(),
+            ...commonErrors,
+          },
+        },
+        delete: {
+          tags: ['Agents'],
+          summary: 'Delete an agent',
+          description:
+            'Hard-deletes the agent along with its grants, source assignments, conversations, executions, and approvals. Assigned channels are detached and workspace knowledge sources remain.',
+          operationId: 'deleteAgent',
+          security: [{ userAccessToken: [] }],
+          parameters: [idPathParam('workspaceId'), idPathParam('agentId')],
+          responses: {
+            '204': { description: 'Agent deleted' },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': workspaceOrAgentNotFound(),
+            '422': errorResponseRef('ValidationError'),
+            '500': errorResponseRef('InternalError'),
+          },
+        },
+      },
+      '/workspaces/{workspaceId}/agents/{agentId}/actions': {
+        put: {
+          tags: ['Agents'],
+          summary: 'Replace assigned actions for an agent',
+          description:
+            'Validates newly added tool keys against enabled workspace actions, removes unchecked enabled actions, and preserves locked (disabled, unavailable, or unknown) grants.',
+          operationId: 'replaceAgentActions',
+          security: [{ userAccessToken: [] }],
+          parameters: [idPathParam('workspaceId'), idPathParam('agentId')],
+          requestBody: {
+            required: true,
+            content: jsonContent('ReplaceAgentActionsRequest', {
+              toolKeys: ['vondera__get_product'],
+            }),
+          },
+          responses: {
+            '200': {
+              description: 'Final assigned actions sorted by toolKey ascending',
+              content: jsonContent('AgentAssignedActionsResponse', {
+                data: [
+                  {
+                    toolKey: 'vondera__get_product',
+                    integrationKey: 'vondera',
+                    availability: 'enabled',
+                    requiresApproval: false,
+                  },
+                ],
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': workspaceOrAgentNotFound(),
+            ...commonErrors,
+          },
+        },
+      },
+      '/workspaces/{workspaceId}/agents/{agentId}/knowledge': {
+        put: {
+          tags: ['Agents'],
+          summary: 'Replace assigned knowledge sources for an agent',
+          description:
+            'Validates newly added source IDs belong to the workspace and are ready, removes unchecked ready sources, and preserves processing or failed assignments.',
+          operationId: 'replaceAgentKnowledge',
+          security: [{ userAccessToken: [] }],
+          parameters: [idPathParam('workspaceId'), idPathParam('agentId')],
+          requestBody: {
+            required: true,
+            content: jsonContent('ReplaceAgentKnowledgeRequest', { sourceIds: [101] }),
+          },
+          responses: {
+            '200': {
+              description: 'Final assigned knowledge sources ordered newest first',
+              content: jsonContent('AgentAssignedSourcesResponse', {
+                data: [
+                  {
+                    id: 101,
+                    name: 'Return Policy',
+                    description: 'Refund and return SLA rules',
+                    type: 'pdf',
+                    availability: 'ready',
+                    createdAt: '2026-11-29T12:00:00.000Z',
+                  },
+                ],
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': workspaceOrAgentNotFound(),
+            ...commonErrors,
           },
         },
       },
@@ -560,8 +816,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
         ValidationDetail: {
           type: 'object',
           required: ['field', 'code'],
-          description:
-            'Field-level Zod validation issue emitted inside 422 VALIDATION_ERROR details.',
+          description: 'Field-level validation issue emitted inside 422 VALIDATION_ERROR details.',
           properties: {
             field: {
               type: 'string',
@@ -577,10 +832,18 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
                 'invalid_format',
                 'unrecognized_keys',
                 'custom',
+                'invalid_action',
+                'invalid_source',
               ],
               description:
-                'Zod 4 issue code: invalid_type (missing/wrong type), too_small (below minLength/minimum), too_big (above maxLength/maximum), invalid_format (email/regex/UUID), unrecognized_keys (unknown body field), custom (schema refinement).',
+                'Validation issue code from Zod 4 or domain assignment checks (invalid_action, invalid_source).',
               example: 'invalid_format',
+            },
+            params: {
+              type: 'object',
+              additionalProperties: true,
+              description:
+                'Optional domain-specific context for semantic validation issues (for example, toolKey/sourceId and reason).',
             },
           },
         },
@@ -689,6 +952,107 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             data: { type: 'array', items: { $ref: '#/components/schemas/Workspace' } },
           },
         },
+        AgentAssignedAction: {
+          type: 'object',
+          required: ['toolKey', 'integrationKey', 'availability', 'requiresApproval'],
+          properties: {
+            toolKey: { type: 'string', example: 'vondera__get_product' },
+            integrationKey: { type: 'string', nullable: true, example: 'vondera' },
+            availability: { type: 'string', enum: ['enabled', 'disabled', 'unavailable'] },
+            requiresApproval: { type: 'boolean', example: false },
+          },
+        },
+        AgentAssignedSource: {
+          type: 'object',
+          required: ['id', 'name', 'description', 'type', 'availability', 'createdAt'],
+          properties: {
+            id: { type: 'integer', example: 101 },
+            name: { type: 'string', example: 'Return Policy' },
+            description: { type: 'string', nullable: true, example: 'Refund and return SLA rules' },
+            type: { type: 'string', enum: ['pdf', 'docx', 'txt', 'url'] },
+            availability: { type: 'string', enum: ['ready', 'processing', 'failed'] },
+            createdAt: { type: 'string', format: 'date-time' },
+          },
+        },
+        AgentSummary: {
+          type: 'object',
+          required: [
+            'id',
+            'name',
+            'instructionSummary',
+            'assignedActionsCount',
+            'createdAt',
+            'updatedAt',
+          ],
+          properties: {
+            id: { type: 'integer', example: 1 },
+            name: { type: 'string', example: 'Customer Experience' },
+            instructionSummary: {
+              type: 'string',
+              example: 'Help customers resolve order questions.',
+            },
+            assignedActionsCount: { type: 'integer', minimum: 0, example: 0 },
+            createdAt: { type: 'string', format: 'date-time' },
+            updatedAt: { type: 'string', format: 'date-time' },
+          },
+        },
+        AgentDetail: {
+          type: 'object',
+          required: [
+            'id',
+            'name',
+            'instructions',
+            'assignedActions',
+            'assignedSources',
+            'createdAt',
+            'updatedAt',
+          ],
+          properties: {
+            id: { type: 'integer', example: 1 },
+            name: { type: 'string', example: 'Customer Experience' },
+            instructions: {
+              type: 'string',
+              example: 'Help customers resolve order questions.',
+            },
+            assignedActions: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/AgentAssignedAction' },
+            },
+            assignedSources: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/AgentAssignedSource' },
+            },
+            createdAt: { type: 'string', format: 'date-time' },
+            updatedAt: { type: 'string', format: 'date-time' },
+          },
+        },
+        AgentListResponse: {
+          type: 'object',
+          required: ['data', 'meta'],
+          properties: {
+            data: { type: 'array', items: { $ref: '#/components/schemas/AgentSummary' } },
+            meta: { $ref: '#/components/schemas/Meta' },
+          },
+        },
+        AgentDetailResponse: {
+          type: 'object',
+          required: ['data'],
+          properties: { data: { $ref: '#/components/schemas/AgentDetail' } },
+        },
+        AgentAssignedActionsResponse: {
+          type: 'object',
+          required: ['data'],
+          properties: {
+            data: { type: 'array', items: { $ref: '#/components/schemas/AgentAssignedAction' } },
+          },
+        },
+        AgentAssignedSourcesResponse: {
+          type: 'object',
+          required: ['data'],
+          properties: {
+            data: { type: 'array', items: { $ref: '#/components/schemas/AgentAssignedSource' } },
+          },
+        },
         SignUpRequest: zodToOpenApiSchema(signUpSchema),
         VerifyEmailRequest: zodToOpenApiSchema(verifyEmailSchema),
         ResendVerificationRequest: zodToOpenApiSchema(resendVerificationSchema),
@@ -697,6 +1061,13 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
         PasswordResetVerifyRequest: zodToOpenApiSchema(passwordResetVerifySchema),
         PasswordResetConfirmRequest: zodToOpenApiSchema(passwordResetConfirmSchema),
         CreateWorkspaceRequest: zodToOpenApiSchema(createWorkspaceSchema),
+        CreateAgentRequest: zodToOpenApiSchema(createAgentSchema),
+        UpdateAgentRequest: {
+          ...zodToOpenApiSchema(updateAgentSchema),
+          minProperties: 1,
+        },
+        ReplaceAgentActionsRequest: zodToOpenApiSchema(replaceAgentActionsSchema),
+        ReplaceAgentKnowledgeRequest: zodToOpenApiSchema(replaceAgentKnowledgeSchema),
       },
       responses: {
         MalformedRequest: {

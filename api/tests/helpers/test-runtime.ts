@@ -11,6 +11,7 @@ import { initLogger } from '@/config/logger.js';
 import { relations } from '@/database/relations.js';
 import { sendPasswordResetCode, sendVerificationCode } from '@/infra/email/email-sender.js';
 import type { AuthCodeEmailInput } from '@/infra/email/email-sender.js';
+import { resetActionCatalog } from '@/modules/actions/action-catalog.js';
 import { clearAuthStores } from '@/modules/auth/auth.stores.js';
 
 const DRIZZLE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../drizzle');
@@ -87,6 +88,7 @@ export function initTestConfig(): void {
 export async function createTestRuntime(): Promise<TestRuntime> {
   initTestConfig();
   clearAuthStores();
+  resetActionCatalog();
 
   const emailSender = createEmailRecorder();
   if (vi.isMockFunction(sendVerificationCode)) {
@@ -115,6 +117,7 @@ export async function createTestRuntime(): Promise<TestRuntime> {
     pglite,
     reset: async () => {
       clearAuthStores();
+      resetActionCatalog();
       emailSender.clear();
       await pglite.exec('TRUNCATE TABLE users RESTART IDENTITY CASCADE;');
     },

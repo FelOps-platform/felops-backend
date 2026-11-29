@@ -1,0 +1,210 @@
+import { getDb } from '../../config/db.js';
+import { ConflictError, NotFoundError, UnprocessableEntityError } from '../../errors/app-error.js';
+import { extractPgCode, PG_ERROR_CODES } from '../../errors/error-normalizer.js';
+import { assertOwnedWorkspace } from '../workspaces/workspaces.service.js';
+import { AGENT_ERROR_CODES, AGENT_RESOURCE_NAME } from './agents.constants.js';
+import { toAgentDetailDto, toAgentSummaryDto } from './agents.mapper.js';
+import type { AgentDetailDto, AgentSummaryDto, PaginationMetaDto } from './agents.mapper.js';
+import {
+  countAgentsByWorkspace,
+  deleteAgentById,
+  findAgentById,
+  insertAgent,
+  insertAgentActionGrants,
+  insertAgentKnowledgeSources,
+  listAgentsByWorkspace,
+  updateAgentById,
+} from './agents.repository.js';
+import {
+  loadAgentAssignedActions,
+  loadAgentAssignedSources,
+  validateNewActionGrants,
+  validateNewKnowledgeSources,
+} from './services/agent-assignments.service.js';
+
+export interface ListAgentsResult {
+  data: AgentSummaryDto[];
+  meta: PaginationMetaDto;
+}
+
+export async function listAgents(input: {
+  userId: number;
+  workspaceId: number;
+  page: number;
+  limit: number;
+  search: string;
+}): Promise<ListAgentsResult> {
+  await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId });
+
+  const total = await countAgentsByWorkspace({
+    workspaceId: input.workspaceId,
+    search: input.search,
+  });
+  const totalPages = total === 0 ? 0 : Math.ceil(total / input.limit);
+  const offset = (input.page - 1) * input.limit;
+
+  const rows =
+    total === 0 || offset >= total
+      ? []
+      : await listAgentsByWorkspace({
+          workspaceId: input.workspaceId,
+          search: input.search,
+          limit: input.limit,
+          offset,
+        });
+
+  return {
+    data: rows.map(toAgentSummaryDto),
+    meta: {
+      page: input.page,
+      limit: input.limit,
+      total,
+      totalPages,
+    },
+  };
+}
+
+export async function createAgent(input: {
+  userId: number;
+  workspaceId: number;
+  name: string;
+  instructions: string;
+  toolKeys?: string[];
+  sourceIds?: number[];
+}): Promise<AgentDetailDto> {
+  const uniqueToolKeys = [...new Set(input.toolKeys ?? [])];
+  const uniqueSourceIds = [...new Set(input.sourceIds ?? [])];
+
+  try {
+    return await getDb().transaction(async (tx) => {
+      await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId }, tx);
+
+      const actionValidation = await validateNewActionGrants(
+        { workspaceId: input.workspaceId, toolKeys: uniqueToolKeys },
+        tx,
+      );
+      const sourceErrors = await validateNewKnowledgeSources(
+        { workspaceId: input.workspaceId, sourceIds: uniqueSourceIds },
+        tx,
+      );
+      const validationErrors = [...actionValidation.errors, ...sourceErrors];
+      if (validationErrors.length > 0) {
+        throw new UnprocessableEntityError(
+          'Invalid initial agent assignments',
+          'VALIDATION_ERROR',
+          validationErrors,
+        );
+      }
+
+      const created = await insertAgent(
+        {
+          workspaceId: input.workspaceId,
+          name: input.name,
+          instructions: input.instructions,
+        },
+        tx,
+      );
+
+      await insertAgentActionGrants({ agentId: created.id, grants: actionValidation.grants }, tx);
+      await insertAgentKnowledgeSources({ agentId: created.id, sourceIds: uniqueSourceIds }, tx);
+
+      const assignedActions =
+        uniqueToolKeys.length > 0
+          ? await loadAgentAssignedActions(
+              { workspaceId: input.workspaceId, agentId: created.id },
+              tx,
+            )
+          : [];
+      const assignedSources =
+        uniqueSourceIds.length > 0
+          ? await loadAgentAssignedSources(
+              { workspaceId: input.workspaceId, agentId: created.id },
+              tx,
+            )
+          : [];
+
+      return toAgentDetailDto({ agent: created, assignedActions, assignedSources });
+    });
+  } catch (err) {
+    rethrowDuplicateNameError(err);
+  }
+}
+
+export async function getAgent(input: {
+  userId: number;
+  workspaceId: number;
+  agentId: number;
+}): Promise<AgentDetailDto> {
+  await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId });
+
+  const agent = await findAgentById({
+    workspaceId: input.workspaceId,
+    agentId: input.agentId,
+  });
+  if (!agent) {
+    throw createAgentNotFoundError();
+  }
+
+  const [assignedActions, assignedSources] = await Promise.all([
+    loadAgentAssignedActions({ workspaceId: input.workspaceId, agentId: agent.id }),
+    loadAgentAssignedSources({ workspaceId: input.workspaceId, agentId: agent.id }),
+  ]);
+
+  return toAgentDetailDto({ agent, assignedActions, assignedSources });
+}
+
+export async function updateAgent(input: {
+  userId: number;
+  workspaceId: number;
+  agentId: number;
+  name?: string;
+  instructions?: string;
+}): Promise<void> {
+  await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId });
+
+  try {
+    const isUpdated = await updateAgentById({
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+      name: input.name,
+      instructions: input.instructions,
+    });
+    if (!isUpdated) {
+      throw createAgentNotFoundError();
+    }
+  } catch (err) {
+    rethrowDuplicateNameError(err);
+  }
+}
+
+export async function deleteAgent(input: {
+  userId: number;
+  workspaceId: number;
+  agentId: number;
+}): Promise<void> {
+  await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId });
+
+  const isDeleted = await deleteAgentById({
+    workspaceId: input.workspaceId,
+    agentId: input.agentId,
+  });
+  if (!isDeleted) {
+    throw createAgentNotFoundError();
+  }
+}
+
+function createAgentNotFoundError(): NotFoundError {
+  return new NotFoundError('Agent not found', 'NOT_FOUND', [{ resource: AGENT_RESOURCE_NAME }]);
+}
+
+function rethrowDuplicateNameError(err: unknown): never {
+  if (extractPgCode(err) === PG_ERROR_CODES.UNIQUE_VIOLATION) {
+    throw new ConflictError(
+      'An agent with this name already exists in this workspace',
+      AGENT_ERROR_CODES.DUPLICATE_NAME,
+      undefined,
+      { cause: err },
+    );
+  }
+  throw err;
+}
