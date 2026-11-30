@@ -1,8 +1,11 @@
 import { Router } from 'express';
+import { agentsRouter } from './modules/agents/agents.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { workspacesRouter } from './modules/workspaces/workspaces.routes.js';
 
 export const clientRouter = Router();
 
 clientRouter.use('/auth', authRouter);
+// Mount nested workspace sub-routers first so /workspaces' router-level authenticate runs once per request.
+clientRouter.use('/workspaces/:workspaceId/agents', agentsRouter);
 clientRouter.use('/workspaces', workspacesRouter);

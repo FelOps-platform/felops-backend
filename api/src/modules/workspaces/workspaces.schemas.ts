@@ -1,7 +1,7 @@
 import { z } from 'zod';
+import { PG_INT4_MAX } from '../../shared/constants.js';
 
 const MAX_WORKSPACE_NAME_LENGTH = 50;
-const PG_INT4_MAX = 2_147_483_647;
 
 export const createWorkspaceSchema = z.strictObject({
   name: z.string().trim().min(1).max(MAX_WORKSPACE_NAME_LENGTH),

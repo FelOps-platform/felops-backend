@@ -2,7 +2,7 @@
 
 An agent combines instructions, actions, knowledge, and approval requirements.
 
-> **Status:** Planned design. No API behavior is implemented unless source code proves otherwise.
+> **Status:** Implemented for all 7 workspace-scoped CRUD and assignment endpoints (`api/src/modules/agents/`, synced to `docs/api/openapi.client.yaml`). Turn configuration (`agent_config`) assembly remains planned for the AI turns sprint.
 
 Action availability is owned by [Actions](actions.md); source readiness by [Knowledge](knowledge.md); approval decisions by [Approvals](approvals.md).
 
@@ -128,6 +128,7 @@ The AI Service retrieves only sources assigned to the agent. It owns ingestion.
 
 - Soft-delete/archive agents.
 - Idempotency keys on agent creation.
+- AI assistant to help enhance agent instructions while authoring them.
 
 ## 4. Decisions
 

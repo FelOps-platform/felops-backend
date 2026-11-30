@@ -1,6 +1,6 @@
 # FelOps Backend documentation
 
-This directory is the source of truth for the Backend API, data model, and product workflows. Current runtime scope is tracked in [project-context.md](project-context.md) (`health`, `auth`, and owner-scoped `workspaces` are implemented; other workflows remain planned).
+This directory is the source of truth for the Backend API, data model, and product workflows. Current runtime scope is tracked in [project-context.md](project-context.md) (`health`, `auth`, owner-scoped `workspaces`, and workspace-scoped `agents` are implemented; other workflows remain planned).
 
 ## Start here
 

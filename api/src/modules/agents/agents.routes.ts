@@ -1,0 +1,52 @@
+import { Router } from 'express';
+import { authenticate } from '../../middleware/authenticate.js';
+import { validate } from '../../middleware/validate.js';
+import { workspaceParamsSchema } from '../workspaces/workspaces.schemas.js';
+import {
+  createAgentHandler,
+  deleteAgentHandler,
+  getAgentByIdHandler,
+  listAgentsHandler,
+  replaceAgentActionsHandler,
+  replaceAgentKnowledgeHandler,
+  updateAgentHandler,
+} from './agents.controller.js';
+import {
+  agentParamsSchema,
+  createAgentSchema,
+  listAgentsQuerySchema,
+  replaceAgentActionsSchema,
+  replaceAgentKnowledgeSchema,
+  updateAgentSchema,
+} from './agents.schemas.js';
+
+export const agentsRouter = Router({ mergeParams: true });
+
+agentsRouter.use(authenticate);
+agentsRouter.get(
+  '/',
+  validate({ params: workspaceParamsSchema, query: listAgentsQuerySchema }),
+  listAgentsHandler,
+);
+agentsRouter.post(
+  '/',
+  validate({ params: workspaceParamsSchema, body: createAgentSchema }),
+  createAgentHandler,
+);
+agentsRouter.get('/:agentId', validate({ params: agentParamsSchema }), getAgentByIdHandler);
+agentsRouter.patch(
+  '/:agentId',
+  validate({ params: agentParamsSchema, body: updateAgentSchema }),
+  updateAgentHandler,
+);
+agentsRouter.put(
+  '/:agentId/actions',
+  validate({ params: agentParamsSchema, body: replaceAgentActionsSchema }),
+  replaceAgentActionsHandler,
+);
+agentsRouter.put(
+  '/:agentId/knowledge',
+  validate({ params: agentParamsSchema, body: replaceAgentKnowledgeSchema }),
+  replaceAgentKnowledgeHandler,
+);
+agentsRouter.delete('/:agentId', validate({ params: agentParamsSchema }), deleteAgentHandler);

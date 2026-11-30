@@ -28,7 +28,7 @@ Definitions for integrations, built-in actions, and channel types live in code. 
 | Actions | action, catalog, workspace setting | `GET .../actions`, `GET .../actions/{tool_key}`, `PUT .../actions/{tool_key}/availability`, agent grants |
 | Knowledge | source, ingestion | `GET/POST /workspaces/{workspace_id}/knowledge`, `GET/DELETE .../knowledge/{source_id}`, `POST .../knowledge/{source_id}/retry` |
 | Channels | channel instance, agent assignment | `GET/POST /workspaces/{workspace_id}/channels`, `GET/PATCH .../channels/{channel_id}` |
-| Agents | agent, knowledge selection, action grant | agent CRUD, knowledge selection, action grants |
+| Agents | agent, knowledge selection, action grant | `GET/POST /workspaces/{workspace_id}/agents`, `GET/PATCH/DELETE .../agents/{agent_id}`, `PUT .../agents/{agent_id}/actions`, `PUT .../agents/{agent_id}/knowledge` |
 | Executions | execution | workspace and agent execution history |
 | Approvals | approval | agent approval list, decision |
 | Internal | tool call, catalog, webhook | `POST /internal/.../tools/call`, `GET /internal/catalog`, `POST /webhooks/ai` |
