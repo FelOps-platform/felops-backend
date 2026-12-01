@@ -104,8 +104,8 @@ Implement one slice at a time (each independently green, zero premature scaffold
 - [x] **Done** · **Depends on:** Slice 1 · **Satisfies:** `AC-4`, `AC-7 (partial — internal OpenAPI)`
 - **Scope:** `AI_IDENTITY_TOKEN` auth middleware, `POST /webhooks/ai` receiver + durable `processed_webhook_events` dedup table/migration, `ingestion.status` handler (`ready` strictly terminal) + mock completion wiring, `openapi.internal.yaml` generation.
 - **Areas:** `app.ts`, `middleware/`, `database/`, `drizzle/`, `infra/ai-service/`, `modules/webhooks/`, `modules/knowledge/`, `scripts/generate-openapi.ts`, `docs/api/openapi.internal.yaml`, `docs/database/`.
-- **Key tests:** `401` token mismatch, `400`/`413` body errors, `ready`/`failed` + 1000-char truncation, stale `processing` non-regression, deleted source & cross-workspace `204`, duplicate `event_id` + retry-after-failure, unknown event `204`, malformed `422`, `AI_SERVICE_MODE=mock` completion & purge cancellation.
-- **Session notes:** Verified lint, format, typecheck, build, 14 test files / 69 tests, `openapi:check` (client + internal), docs/harness checks, and fresh-eyes review pass.
+- **Key tests:** `401` token mismatch, `400`/`413` body errors, `ready`/`failed` + 1000-char truncation, stale `processing` & late `failed` non-regression, deleted source & cross-workspace `204`, transactional `processed_webhook_events` dedup + rollback-on-failure, unknown event `204`, malformed `422`, `AI_SERVICE_MODE=mock` completion.
+- **Session notes:** Verified lint, format, typecheck, build, 14 test files / 103 tests, `openapi:check` (client + internal), docs/harness checks, and fresh-eyes review pass.
 
 ### Slice 3 — Knowledge Manage (`feat/knowledge-manage`)
 
@@ -130,4 +130,4 @@ Implement one slice at a time (each independently green, zero premature scaffold
   1. Populate Infisical secrets (`AI_SERVICE_MODE`, `AI_IDENTITY_TOKEN`, `CLOUDINARY_*`, plus `AI_SERVICE_BASE_URL`/`BACKEND_IDENTITY_TOKEN` if `http`) and confirm Cloudinary PDF/ZIP delivery is enabled.
   2. Apply the Slice 2 Drizzle migration (`processed_webhook_events`) via `npm run database:migrate --prefix api`.
   3. Deploy code.
-- **Rollback:** Zero DB migrations — any PR reverts cleanly via `git revert`.
+- **Rollback:** Code reverts cleanly via `git revert`; the additive `processed_webhook_events` table can remain unused safely (or be dropped in a follow-up migration).

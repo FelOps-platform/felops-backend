@@ -126,6 +126,7 @@ export async function createTestRuntime(): Promise<TestRuntime> {
       initTestConfig();
       clearAuthStores();
       resetActionCatalog();
+      registerMockIngestionCompletionHandler(null);
       emailSender.clear();
       bindEmailMocks(emailSender);
       await pglite.exec(truncateSql);
