@@ -2,7 +2,9 @@ import { createApp } from './app.js';
 import { closeDatabase, initDatabase } from './config/db.js';
 import { loadEnv } from './config/env.js';
 import { initLogger } from './config/logger.js';
+import { registerMockIngestionCompletionHandler } from './infra/ai-service/knowledge-mock-client.js';
 import { initObjectStorage } from './infra/storage/object-storage.js';
+import { applyIngestionStatusUpdate } from './modules/knowledge/knowledge.service.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -10,6 +12,16 @@ async function start(): Promise<void> {
   const config = await loadEnv();
   const logger = initLogger(config);
   initObjectStorage(config);
+  if (config.AI_SERVICE_MODE === 'mock') {
+    registerMockIngestionCompletionHandler((event) =>
+      applyIngestionStatusUpdate({
+        workspaceId: event.workspaceId,
+        sourceId: event.sourceId,
+        status: event.status,
+        error: event.error,
+      }),
+    );
+  }
 
   process.on('unhandledRejection', (reason) => {
     logger.fatal({ err: reason }, 'Unhandled promise rejection');

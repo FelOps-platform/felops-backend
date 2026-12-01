@@ -11,8 +11,12 @@ import {
   dispatchKnowledgeSource,
   retryKnowledgeSourceIngestion,
 } from '@/infra/ai-service/knowledge-client.js';
-import { MOCK_INGESTION_DELAY_MS } from '@/infra/ai-service/knowledge-mock-client.js';
+import {
+  MOCK_INGESTION_DELAY_MS,
+  registerMockIngestionCompletionHandler,
+} from '@/infra/ai-service/knowledge-mock-client.js';
 import * as knowledgeRepository from '@/modules/knowledge/knowledge.repository.js';
+import { applyIngestionStatusUpdate } from '@/modules/knowledge/knowledge.service.js';
 import { createTestRuntime, initTestConfig, seedOwner } from '../helpers/test-runtime.js';
 import type { TestRuntime } from '../helpers/test-runtime.js';
 
@@ -464,14 +468,21 @@ describe('AI Webhooks HTTP integration (POST /webhooks/ai)', () => {
     expect(JSON.stringify(warnSpy.mock.calls)).not.toContain('must-not-be-logged');
   });
 
-  it('wires AI_SERVICE_MODE=mock completion through createApp() to update DB status on dispatch and retry', async () => {
+  it('applies AI_SERVICE_MODE=mock completion callback to update DB status on dispatch and retry', async () => {
     initTestConfig({
       AI_SERVICE_MODE: 'mock',
       AI_SERVICE_BASE_URL: undefined,
       BACKEND_IDENTITY_TOKEN: undefined,
     });
 
-    createApp();
+    registerMockIngestionCompletionHandler((event) =>
+      applyIngestionStatusUpdate({
+        workspaceId: event.workspaceId,
+        sourceId: event.sourceId,
+        status: event.status,
+        error: event.error,
+      }),
+    );
 
     const source1 = await seedKnowledgeSource({
       email: 'mock-1@acm.com',
