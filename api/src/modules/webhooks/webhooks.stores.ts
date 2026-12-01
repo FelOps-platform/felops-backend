@@ -1,3 +1,5 @@
+// Best-effort in-memory dedup for idempotent state updates (e.g. ingestion.status) only.
+// Side-effecting webhook handlers (message.final, approval.required) must use transactional DB idempotency.
 export const MAX_DEDUP_ENTRIES = 10_000;
 export const DEDUP_TTL_MS = 24 * 60 * 60 * 1000;
 

@@ -132,11 +132,18 @@ status codes, and error details. Follow them rather than copying them.
   when a write inside that transaction must persist—return a discriminated outcome so PostgreSQL
   commits the write, then throw `AppError` outside. Keep CPU-heavy work (Argon2id) and external I/O
   outside DB transactions so connections and row locks are released quickly.
-- **Schema-inferred types, shared PG error inspection, & bounded caches**: Derive repository row
-  types from Drizzle (`typeof table.$inferSelect`) instead of hand-copying column interfaces.
-  Inspect PostgreSQL SQLSTATE codes via `extractPgCode` and `PG_ERROR_CODES` in
-  `src/errors/error-normalizer.ts`. Always cap in-memory `Map` stores with a max-entry limit and
-  expiry pruning.
+- **Schema-inferred types & shared PG error inspection**: Derive repository row types from Drizzle
+  (`typeof table.$inferSelect`) instead of hand-copying column interfaces. Inspect PostgreSQL
+  SQLSTATE codes via `extractPgCode` and `PG_ERROR_CODES` in `src/errors/error-normalizer.ts`.
+- **Ephemeral process memory vs. durable state**: Treat in-process memory (`Map` caches, timers,
+  rate-limit counters) as volatile, single-instance optimizations—never as the source of truth for
+  correctness or side-effect safety. In-memory stores are acceptable only when losing state on
+  restart or splitting it across replicas degrades gracefully (for example, a short-lived refresh
+  grace window, single-instance rate limits, or short-circuiting already-idempotent DB state
+  updates), and every in-memory `Map` must enforce a max-entry cap and TTL expiry pruning. Whenever
+  losing or splitting state could cause duplicate external side effects (outbound messages, tool
+  calls, billing) or bypass a security/business invariant, enforce idempotency durably in
+  PostgreSQL inside the same transaction (unique constraint or ledger table) or a shared store.
 - **Readable, isolated behavior tests (no test-conditioned code or fake repositories)**: Never branch
   on `NODE_ENV === 'test'`, define `TEST_*` constants, or add test-only bypass flags in `api/src/`
   (bootstrap/test reset seams such as `initConfig`, `setDatabase`, and `clearAuthStores` are allowed).
