@@ -1,4 +1,4 @@
-import type { NextFunction, Request, Response } from 'express';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { ZodType } from 'zod';
 
 export interface ValidationSchemas<TBody = unknown, TQuery = unknown, TParams = unknown> {
@@ -15,7 +15,7 @@ export interface ValidatedRequest<TBody = unknown, TQuery = unknown, TParams = u
 
 export function validate<TBody = unknown, TQuery = unknown, TParams = unknown>(
   schemas: ValidationSchemas<TBody, TQuery, TParams>,
-) {
+): RequestHandler {
   return (req: Request, res: Response, next: NextFunction): void => {
     const body = schemas.body ? schemas.body.parse(req.body ?? {}) : (req.body as TBody);
     const query = schemas.query ? schemas.query.parse(req.query) : (req.query as TQuery);

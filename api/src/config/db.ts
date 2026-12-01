@@ -2,10 +2,6 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { relations } from '../database/relations.js';
 
-function buildDrizzle(pool: Pool) {
-  return drizzle({ client: pool, relations });
-}
-
 export type Database = ReturnType<typeof buildDrizzle>;
 export type DbTransaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 export type DbExecutor = Database | DbTransaction;
@@ -38,4 +34,8 @@ export async function closeDatabase(): Promise<void> {
     currentPool = null;
   }
   currentDb = null;
+}
+
+function buildDrizzle(pool: Pool) {
+  return drizzle({ client: pool, relations });
 }

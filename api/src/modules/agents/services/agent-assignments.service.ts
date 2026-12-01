@@ -120,16 +120,7 @@ export async function replaceAgentActions(input: {
   toolKeys: string[];
 }): Promise<AgentAssignedActionDto[]> {
   return getDb().transaction(async (tx) => {
-    await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId }, tx);
-
-    // Lock the parent agent row to serialize concurrent assignment edits.
-    const exists = await lockAgentById(
-      { workspaceId: input.workspaceId, agentId: input.agentId },
-      tx,
-    );
-    if (!exists) {
-      throw new NotFoundError('Agent not found', 'NOT_FOUND', [{ resource: AGENT_RESOURCE_NAME }]);
-    }
+    await assertLockedOwnedAgent(input, tx);
 
     const existingGrants = await listAgentActionGrants(input.agentId, tx);
     const requestedSet = new Set(input.toolKeys);
@@ -171,16 +162,7 @@ export async function replaceAgentKnowledge(input: {
   sourceIds: number[];
 }): Promise<AgentAssignedSourceDto[]> {
   return getDb().transaction(async (tx) => {
-    await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId }, tx);
-
-    // Lock the parent agent row to serialize concurrent assignment edits.
-    const exists = await lockAgentById(
-      { workspaceId: input.workspaceId, agentId: input.agentId },
-      tx,
-    );
-    if (!exists) {
-      throw new NotFoundError('Agent not found', 'NOT_FOUND', [{ resource: AGENT_RESOURCE_NAME }]);
-    }
+    await assertLockedOwnedAgent(input, tx);
 
     const existingSources = await listAgentKnowledgeSources(
       { workspaceId: input.workspaceId, agentId: input.agentId },
@@ -212,6 +194,22 @@ export async function replaceAgentKnowledge(input: {
 
     return loadAgentAssignedSources({ workspaceId: input.workspaceId, agentId: input.agentId }, tx);
   });
+}
+
+async function assertLockedOwnedAgent(
+  input: { userId: number; workspaceId: number; agentId: number },
+  tx: DbExecutor,
+): Promise<void> {
+  await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId }, tx);
+
+  // Lock the parent agent row to serialize concurrent assignment edits.
+  const exists = await lockAgentById(
+    { workspaceId: input.workspaceId, agentId: input.agentId },
+    tx,
+  );
+  if (!exists) {
+    throw new NotFoundError('Agent not found', 'NOT_FOUND', [{ resource: AGENT_RESOURCE_NAME }]);
+  }
 }
 
 async function loadWorkspaceActionContext(

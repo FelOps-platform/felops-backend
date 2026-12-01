@@ -3,6 +3,8 @@ import {
   AppError,
   BadRequestError,
   ConflictError,
+  PayloadTooLargeError,
+  ServiceUnavailableError,
   UnauthorizedError,
   UnprocessableEntityError,
 } from './app-error.js';
@@ -26,29 +28,15 @@ const JWT_ERROR_NAMES = new Set([
   'JOSEError',
 ]);
 
-interface BodyParserError {
-  type?: string;
-  status?: number;
-}
-
-interface PgLikeError {
-  code?: string;
-  cause?: unknown;
-}
-
 export function extractPgCode(err: unknown): string | undefined {
-  if (!err || typeof err !== 'object') {
+  if (!isRecord(err)) {
     return undefined;
   }
-  const pgErr = err as PgLikeError;
-  if (typeof pgErr.code === 'string') {
-    return pgErr.code;
+  if (typeof err.code === 'string') {
+    return err.code;
   }
-  if (pgErr.cause && typeof pgErr.cause === 'object') {
-    const cause = pgErr.cause as PgLikeError;
-    if (typeof cause.code === 'string') {
-      return cause.code;
-    }
+  if (isRecord(err.cause) && typeof err.cause.code === 'string') {
+    return err.cause.code;
   }
   return undefined;
 }
@@ -63,20 +51,18 @@ export function normalizeError(err: unknown): AppError {
       'Validation failed',
       'VALIDATION_ERROR',
       formatZodIssues(err),
-      {
-        cause: err,
-      },
+      { cause: err },
     );
   }
 
-  if (err instanceof SyntaxError && (err as BodyParserError).type === 'entity.parse.failed') {
+  const bodyParserType = getErrorType(err);
+  if (err instanceof SyntaxError && bodyParserType === 'entity.parse.failed') {
     return new BadRequestError('Malformed JSON body', 'MALFORMED_REQUEST', undefined, {
       cause: err,
     });
   }
-
-  if (err && typeof err === 'object' && (err as BodyParserError).type === 'entity.too.large') {
-    return new AppError(413, 'PAYLOAD_TOO_LARGE', 'Request payload too large', undefined, true, {
+  if (bodyParserType === 'entity.too.large') {
+    return new PayloadTooLargeError('Request payload too large', 'PAYLOAD_TOO_LARGE', undefined, {
       cause: err,
     });
   }
@@ -89,39 +75,50 @@ export function normalizeError(err: unknown): AppError {
 
   const pgCode = extractPgCode(err);
   if (pgCode) {
-    switch (pgCode) {
-      case PG_ERROR_CODES.UNIQUE_VIOLATION:
-        return new ConflictError('Duplicate resource', 'CONFLICT', undefined, { cause: err });
-      case PG_ERROR_CODES.FOREIGN_KEY_VIOLATION:
-      case PG_ERROR_CODES.INVALID_TEXT_REPRESENTATION:
-      case PG_ERROR_CODES.NUMERIC_VALUE_OUT_OF_RANGE:
-      case PG_ERROR_CODES.CHECK_VIOLATION:
-        return new UnprocessableEntityError(
-          'Invalid data representation',
-          'VALIDATION_ERROR',
-          undefined,
-          {
-            cause: err,
-          },
-        );
-      case PG_ERROR_CODES.SERIALIZATION_FAILURE:
-      case PG_ERROR_CODES.DEADLOCK_DETECTED:
-        return new AppError(
-          503,
-          'UPSTREAM_UNAVAILABLE',
-          'Database serialization or deadlock failure',
-          [{ service: 'storage' }],
-          true,
-          { cause: err },
-        );
-      default:
-        break;
+    const pgError = normalizePgError(pgCode, err);
+    if (pgError) {
+      return pgError;
     }
   }
 
   return new AppError(500, 'INTERNAL_ERROR', 'Unexpected internal error', undefined, false, {
     cause: err,
   });
+}
+
+function normalizePgError(pgCode: string, cause: unknown): AppError | null {
+  switch (pgCode) {
+    case PG_ERROR_CODES.UNIQUE_VIOLATION:
+      return new ConflictError('Duplicate resource', 'CONFLICT', undefined, { cause });
+    case PG_ERROR_CODES.FOREIGN_KEY_VIOLATION:
+    case PG_ERROR_CODES.INVALID_TEXT_REPRESENTATION:
+    case PG_ERROR_CODES.NUMERIC_VALUE_OUT_OF_RANGE:
+    case PG_ERROR_CODES.CHECK_VIOLATION:
+      return new UnprocessableEntityError(
+        'Invalid data representation',
+        'VALIDATION_ERROR',
+        undefined,
+        { cause },
+      );
+    case PG_ERROR_CODES.SERIALIZATION_FAILURE:
+    case PG_ERROR_CODES.DEADLOCK_DETECTED:
+      return new ServiceUnavailableError(
+        'Database serialization or deadlock failure',
+        'UPSTREAM_UNAVAILABLE',
+        [{ service: 'storage' }],
+        { cause },
+      );
+    default:
+      return null;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function getErrorType(err: unknown): string | undefined {
+  return isRecord(err) && typeof err.type === 'string' ? err.type : undefined;
 }
 
 function formatZodIssues(err: ZodError): Array<{ field: string; code: string }> {

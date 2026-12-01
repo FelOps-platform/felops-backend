@@ -12,7 +12,7 @@ import {
   lockWorkspaceOwner,
 } from './workspaces.repository.js';
 
-export const MAX_OWNED_WORKSPACES = 10;
+const MAX_OWNED_WORKSPACES = 10;
 const WORKSPACE_RESOURCE_NAME = 'workspace';
 
 export async function listWorkspaces(userId: number): Promise<WorkspaceDto[]> {

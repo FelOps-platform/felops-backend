@@ -33,22 +33,21 @@ export async function signUp(input: {
   email: string;
   password: string;
 }): Promise<void> {
-  const email = input.email;
-  const name = input.name;
   const passwordHash = await hashPassword(input.password);
   const now = new Date();
 
   let code: string | null = null;
   try {
     code = await getDb().transaction(async (tx) => {
-      const existing = await findUserByEmail(email, tx);
+      const existing = await findUserByEmail(input.email, tx);
       if (existing?.isVerified) {
         return null;
       }
 
       // Never overwrite credentials for an existing unverified account: verification
       // proves email ownership, not who set the password.
-      const user = existing ?? (await createUser({ name, email, passwordHash }, tx));
+      const user =
+        existing ?? (await createUser({ name: input.name, email: input.email, passwordHash }, tx));
 
       return issueAuthCode(
         {
@@ -76,7 +75,7 @@ export async function signUp(input: {
 
   await sendAuthEmail('sign_up_verification', () =>
     sendVerificationCode({
-      to: email,
+      to: input.email,
       code,
       expiresInMinutes: AUTH_CODE_TTL_MINUTES,
     }),
@@ -89,12 +88,11 @@ export async function verifyEmail(input: {
   password: string;
   userAgent: string | null;
 }): Promise<SessionAuthResult> {
-  const email = input.email;
   const now = new Date();
   const passwordHash = await hashPassword(input.password);
 
   const txResult = await getDb().transaction(async (tx) => {
-    const user = await findUserByEmail(email, tx);
+    const user = await findUserByEmail(input.email, tx);
     if (!user || user.isVerified) {
       return { isValid: false as const, reason: 'invalid' as const };
     }
@@ -142,10 +140,9 @@ export async function verifyEmail(input: {
 }
 
 export async function resendVerification(input: { email: string }): Promise<void> {
-  const email = input.email;
   const now = new Date();
 
-  const user = await findUserByEmail(email);
+  const user = await findUserByEmail(input.email);
   if (!user) {
     throw new NotFoundError('User not found', 'NOT_FOUND', [{ resource: USER_RESOURCE_NAME }]);
   }
@@ -167,7 +164,7 @@ export async function resendVerification(input: { email: string }): Promise<void
 
   await sendAuthEmail('resend_verification', () =>
     sendVerificationCode({
-      to: email,
+      to: input.email,
       code,
       expiresInMinutes: AUTH_CODE_TTL_MINUTES,
     }),

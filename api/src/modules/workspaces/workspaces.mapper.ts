@@ -1,6 +1,6 @@
 import type { WorkspaceWithAgentCount } from './workspaces.repository.js';
 
-export const WORKSPACE_OWNER_ROLE = 'owner' as const;
+const WORKSPACE_OWNER_ROLE = 'owner' as const;
 
 export interface WorkspaceDto {
   id: number;

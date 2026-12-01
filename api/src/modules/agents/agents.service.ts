@@ -1,10 +1,17 @@
 import { getDb } from '../../config/db.js';
+import type { DbExecutor } from '../../config/db.js';
 import { ConflictError, NotFoundError, UnprocessableEntityError } from '../../errors/app-error.js';
 import { extractPgCode, PG_ERROR_CODES } from '../../errors/error-normalizer.js';
 import { assertOwnedWorkspace } from '../workspaces/workspaces.service.js';
 import { AGENT_ERROR_CODES, AGENT_RESOURCE_NAME } from './agents.constants.js';
 import { toAgentDetailDto, toAgentSummaryDto } from './agents.mapper.js';
-import type { AgentDetailDto, AgentSummaryDto, PaginationMetaDto } from './agents.mapper.js';
+import type {
+  AgentAssignedActionDto,
+  AgentAssignedSourceDto,
+  AgentDetailDto,
+  AgentSummaryDto,
+  PaginationMetaDto,
+} from './agents.mapper.js';
 import {
   countAgentsByWorkspace,
   deleteAgentById,
@@ -21,6 +28,7 @@ import {
   validateNewActionGrants,
   validateNewKnowledgeSources,
 } from './services/agent-assignments.service.js';
+import type { NewActionGrant } from './services/agent-assignments.service.js';
 
 export interface ListAgentsResult {
   data: AgentSummaryDto[];
@@ -79,49 +87,28 @@ export async function createAgent(input: {
     return await getDb().transaction(async (tx) => {
       await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId }, tx);
 
-      const actionValidation = await validateNewActionGrants(
-        { workspaceId: input.workspaceId, toolKeys: uniqueToolKeys },
+      const grants = await validateInitialAssignments(
+        { workspaceId: input.workspaceId, toolKeys: uniqueToolKeys, sourceIds: uniqueSourceIds },
         tx,
       );
-      const sourceErrors = await validateNewKnowledgeSources(
-        { workspaceId: input.workspaceId, sourceIds: uniqueSourceIds },
-        tx,
-      );
-      const validationErrors = [...actionValidation.errors, ...sourceErrors];
-      if (validationErrors.length > 0) {
-        throw new UnprocessableEntityError(
-          'Invalid initial agent assignments',
-          'VALIDATION_ERROR',
-          validationErrors,
-        );
-      }
 
       const created = await insertAgent(
+        { workspaceId: input.workspaceId, name: input.name, instructions: input.instructions },
+        tx,
+      );
+
+      await insertAgentActionGrants({ agentId: created.id, grants }, tx);
+      await insertAgentKnowledgeSources({ agentId: created.id, sourceIds: uniqueSourceIds }, tx);
+
+      const { assignedActions, assignedSources } = await loadCreatedAgentAssignments(
         {
           workspaceId: input.workspaceId,
-          name: input.name,
-          instructions: input.instructions,
+          agentId: created.id,
+          hasActions: uniqueToolKeys.length > 0,
+          hasSources: uniqueSourceIds.length > 0,
         },
         tx,
       );
-
-      await insertAgentActionGrants({ agentId: created.id, grants: actionValidation.grants }, tx);
-      await insertAgentKnowledgeSources({ agentId: created.id, sourceIds: uniqueSourceIds }, tx);
-
-      const assignedActions =
-        uniqueToolKeys.length > 0
-          ? await loadAgentAssignedActions(
-              { workspaceId: input.workspaceId, agentId: created.id },
-              tx,
-            )
-          : [];
-      const assignedSources =
-        uniqueSourceIds.length > 0
-          ? await loadAgentAssignedSources(
-              { workspaceId: input.workspaceId, agentId: created.id },
-              tx,
-            )
-          : [];
 
       return toAgentDetailDto({ agent: created, assignedActions, assignedSources });
     });
@@ -191,6 +178,45 @@ export async function deleteAgent(input: {
   if (!isDeleted) {
     throw createAgentNotFoundError();
   }
+}
+
+async function validateInitialAssignments(
+  input: { workspaceId: number; toolKeys: string[]; sourceIds: number[] },
+  tx: DbExecutor,
+): Promise<NewActionGrant[]> {
+  const actionValidation = await validateNewActionGrants(
+    { workspaceId: input.workspaceId, toolKeys: input.toolKeys },
+    tx,
+  );
+  const sourceErrors = await validateNewKnowledgeSources(
+    { workspaceId: input.workspaceId, sourceIds: input.sourceIds },
+    tx,
+  );
+  const validationErrors = [...actionValidation.errors, ...sourceErrors];
+  if (validationErrors.length > 0) {
+    throw new UnprocessableEntityError(
+      'Invalid initial agent assignments',
+      'VALIDATION_ERROR',
+      validationErrors,
+    );
+  }
+  return actionValidation.grants;
+}
+
+async function loadCreatedAgentAssignments(
+  input: { workspaceId: number; agentId: number; hasActions: boolean; hasSources: boolean },
+  tx: DbExecutor,
+): Promise<{
+  assignedActions: AgentAssignedActionDto[];
+  assignedSources: AgentAssignedSourceDto[];
+}> {
+  const assignedActions = input.hasActions
+    ? await loadAgentAssignedActions({ workspaceId: input.workspaceId, agentId: input.agentId }, tx)
+    : [];
+  const assignedSources = input.hasSources
+    ? await loadAgentAssignedSources({ workspaceId: input.workspaceId, agentId: input.agentId }, tx)
+    : [];
+  return { assignedActions, assignedSources };
 }
 
 function createAgentNotFoundError(): NotFoundError {

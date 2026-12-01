@@ -1,6 +1,6 @@
 import type { DbExecutor } from '../../../config/db.js';
 import { getLogger } from '../../../config/logger.js';
-import { AppError } from '../../../errors/app-error.js';
+import { ServiceUnavailableError } from '../../../errors/app-error.js';
 import {
   AUTH_CODE_MAX_ATTEMPTS,
   AUTH_CODE_TTL_MS,
@@ -42,12 +42,10 @@ export async function sendAuthEmail(action: string, sendFn: () => Promise<void>)
     await sendFn();
   } catch (err) {
     getLogger().error({ err, action }, 'Auth email delivery failed');
-    throw new AppError(
-      503,
-      'UPSTREAM_UNAVAILABLE',
+    throw new ServiceUnavailableError(
       'Email delivery failed',
+      'UPSTREAM_UNAVAILABLE',
       [{ service: 'email' }],
-      true,
       { cause: err },
     );
   }

@@ -67,6 +67,17 @@ export class ConflictError extends AppError {
   }
 }
 
+export class PayloadTooLargeError extends AppError {
+  constructor(
+    message = 'Request payload too large',
+    code = 'PAYLOAD_TOO_LARGE',
+    details?: unknown[],
+    options?: ErrorOptions,
+  ) {
+    super(413, code, message, details, true, options);
+  }
+}
+
 export class UnprocessableEntityError extends AppError {
   constructor(
     message = 'Validation failed',
@@ -86,5 +97,16 @@ export class TooManyRequestsError extends AppError {
     options?: ErrorOptions,
   ) {
     super(429, code, message, details, true, options);
+  }
+}
+
+export class ServiceUnavailableError extends AppError {
+  constructor(
+    message = 'Upstream service unavailable',
+    code = 'UPSTREAM_UNAVAILABLE',
+    details?: unknown[],
+    options?: ErrorOptions,
+  ) {
+    super(503, code, message, details, true, options);
   }
 }

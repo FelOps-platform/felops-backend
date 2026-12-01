@@ -1,6 +1,7 @@
 import pino from 'pino';
 import type { Logger } from 'pino';
 import { pinoHttp } from 'pino-http';
+import type { HttpLogger } from 'pino-http';
 import type { EnvConfig } from './env.js';
 
 const REDACT_PATHS = [
@@ -45,7 +46,7 @@ export function getLogger(): Logger {
   return currentLogger;
 }
 
-export function createHttpLogger(logger: Logger) {
+export function createHttpLogger(logger: Logger): HttpLogger {
   return pinoHttp({
     logger,
     genReqId: (req) => req.id,

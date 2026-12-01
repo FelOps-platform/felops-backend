@@ -90,8 +90,10 @@ function sendSessionResponse(res: Response, result: SessionAuthResult): void {
 }
 
 function getRefreshCookie(req: Request): string | undefined {
-  const cookies = req.cookies as Record<string, unknown> | undefined;
-  const raw = cookies?.[REFRESH_COOKIE_NAME];
+  if (typeof req.cookies !== 'object' || req.cookies === null) {
+    return undefined;
+  }
+  const raw: unknown = Reflect.get(req.cookies, REFRESH_COOKIE_NAME);
   return typeof raw === 'string' && raw.length > 0 ? raw : undefined;
 }
 

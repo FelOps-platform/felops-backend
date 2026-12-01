@@ -18,6 +18,7 @@ import {
   revokeSession,
   rotateSessionToken,
 } from '../auth.repository.js';
+import type { SessionRecord, UserRecord } from '../auth.repository.js';
 import { deleteRefreshGrace, findRefreshGrace, setRefreshGrace } from '../auth.stores.js';
 import { issueSession } from './auth-code.helper.js';
 import type { SessionAuthResult } from './auth-code.helper.js';
@@ -30,8 +31,7 @@ export async function signIn(input: {
   password: string;
   userAgent: string | null;
 }): Promise<SessionAuthResult> {
-  const email = input.email;
-  const user = await findUserByEmail(email);
+  const user = await findUserByEmail(input.email);
 
   if (!user) {
     // Run dummy Argon2id verification to reduce timing side-channel enumeration.
@@ -87,7 +87,6 @@ export async function refresh(input: {
     secret: parsed.secret,
     expectedHash: session.refreshTokenHash,
   });
-
   if (!isCurrentToken) {
     // Allow brief concurrent-tab refresh retries with the just-rotated token before revoking.
     return resolveGracedOrRevoke({
@@ -103,46 +102,7 @@ export async function refresh(input: {
     throw new UnauthorizedError('Session user missing', AUTH_ERROR_CODES.SESSION_EXPIRED);
   }
 
-  const { rawToken: rotatedRefreshToken, secret: newSecret } = generateRefreshToken(session.id);
-  const newRefreshTokenHash = hashRefreshSecret(newSecret);
-  const accessToken = await signAccessToken({ userId: user.id, sessionId: session.id });
-  const userDto = toUserDto(user);
-
-  const isRotated = await rotateSessionToken({
-    sessionId: session.id,
-    expectedRefreshTokenHash: session.refreshTokenHash,
-    newRefreshTokenHash,
-    lastUsedAt: now,
-  });
-
-  if (!isRotated) {
-    return resolveGracedOrRevoke({
-      sessionId: session.id,
-      secret: parsed.secret,
-      now,
-      reason: 'Concurrent refresh mismatch; session revoked',
-    });
-  }
-
-  setRefreshGrace({
-    sessionId: session.id,
-    nowMs: now.getTime(),
-    entry: {
-      previousTokenHash: session.refreshTokenHash,
-      accessToken,
-      user: userDto,
-      rotatedRefreshToken,
-      sessionExpiresAt: session.expiresAt,
-      expiresAt: now.getTime() + REFRESH_GRACE_WINDOW_MS,
-    },
-  });
-
-  return {
-    accessToken,
-    user: userDto,
-    refreshToken: rotatedRefreshToken,
-    sessionExpiresAt: session.expiresAt,
-  };
+  return rotateAndCacheSession({ session, user, presentedSecret: parsed.secret, now });
 }
 
 export async function signOut(input: { rawRefreshToken: string | undefined }): Promise<void> {
@@ -178,6 +138,54 @@ export async function getCurrentUser(userId: number): Promise<UserDto> {
     throw new UnauthorizedError('Authenticated user not found', AUTH_ERROR_CODES.UNAUTHENTICATED);
   }
   return toUserDto(user);
+}
+
+async function rotateAndCacheSession(input: {
+  session: SessionRecord;
+  user: UserRecord;
+  presentedSecret: string;
+  now: Date;
+}): Promise<SessionAuthResult> {
+  const { session, user, presentedSecret, now } = input;
+  const { rawToken: rotatedRefreshToken, secret: newSecret } = generateRefreshToken(session.id);
+  const newRefreshTokenHash = hashRefreshSecret(newSecret);
+  const accessToken = await signAccessToken({ userId: user.id, sessionId: session.id });
+  const userDto = toUserDto(user);
+
+  const isRotated = await rotateSessionToken({
+    sessionId: session.id,
+    expectedRefreshTokenHash: session.refreshTokenHash,
+    newRefreshTokenHash,
+    lastUsedAt: now,
+  });
+  if (!isRotated) {
+    return resolveGracedOrRevoke({
+      sessionId: session.id,
+      secret: presentedSecret,
+      now,
+      reason: 'Concurrent refresh mismatch; session revoked',
+    });
+  }
+
+  setRefreshGrace({
+    sessionId: session.id,
+    nowMs: now.getTime(),
+    entry: {
+      previousTokenHash: session.refreshTokenHash,
+      accessToken,
+      user: userDto,
+      rotatedRefreshToken,
+      sessionExpiresAt: session.expiresAt,
+      expiresAt: now.getTime() + REFRESH_GRACE_WINDOW_MS,
+    },
+  });
+
+  return {
+    accessToken,
+    user: userDto,
+    refreshToken: rotatedRefreshToken,
+    sessionExpiresAt: session.expiresAt,
+  };
 }
 
 function getDummyHash(): Promise<string> {

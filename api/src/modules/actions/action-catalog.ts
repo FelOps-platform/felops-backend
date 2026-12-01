@@ -7,8 +7,6 @@ export interface ActionCatalogEntry {
   readonly defaultRequiresApproval: boolean;
 }
 
-export const ACTION_CATALOG_VERSION = 1;
-
 const DEFAULT_ACTION_CATALOG: readonly ActionCatalogEntry[] = [];
 
 let catalogByToolKey: ReadonlyMap<string, ActionCatalogEntry> =

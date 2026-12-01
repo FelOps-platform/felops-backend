@@ -2,8 +2,8 @@ import 'dotenv/config';
 import { z } from 'zod';
 import { fetchSecrets } from '../infra/infisical/fetch-secrets.js';
 
-export const ALLOWED_NODE_ENVS = ['development', 'production', 'test'] as const;
-export const ALLOWED_LOG_LEVELS = ['debug', 'info', 'warn', 'error', 'trace', 'silent'] as const;
+const ALLOWED_NODE_ENVS = ['development', 'production', 'test'] as const;
+const ALLOWED_LOG_LEVELS = ['debug', 'info', 'warn', 'error', 'trace', 'silent'] as const;
 
 const trustProxySchema = z
   .union([z.boolean(), z.number().int().min(0), z.string()])

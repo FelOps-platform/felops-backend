@@ -38,6 +38,7 @@ export async function verifyPassword(input: { hash: string; password: string }):
   try {
     return await argon2.verify(input.hash, input.password);
   } catch {
+    // Treat malformed or unrecognized stored hashes as verification failure rather than 500.
     return false;
   }
 }

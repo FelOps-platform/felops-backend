@@ -16,13 +16,13 @@ import {
   revokeAllUserSessions,
   updateUserPasswordAndVerify,
 } from '../auth.repository.js';
+import type { AuthCodeRecord } from '../auth.repository.js';
 import { issueAuthCode, sendAuthEmail, verifyActiveAuthCode } from './auth-code.helper.js';
 
 export async function requestPasswordReset(input: { email: string }): Promise<void> {
-  const email = input.email;
   const now = new Date();
 
-  const user = await findUserByEmail(email);
+  const user = await findUserByEmail(input.email);
   if (!user) {
     throw new NotFoundError('User not found', 'NOT_FOUND', [{ resource: USER_RESOURCE_NAME }]);
   }
@@ -41,7 +41,7 @@ export async function requestPasswordReset(input: { email: string }): Promise<vo
 
   await sendAuthEmail('password_reset', () =>
     sendPasswordResetCode({
-      to: email,
+      to: input.email,
       code,
       expiresInMinutes: AUTH_CODE_TTL_MINUTES,
     }),
@@ -52,11 +52,10 @@ export async function verifyPasswordResetCode(input: {
   email: string;
   code: string;
 }): Promise<{ resetToken: string }> {
-  const email = input.email;
   const now = new Date();
 
   const txResult = await getDb().transaction(async (tx) => {
-    const user = await findUserByEmail(email, tx);
+    const user = await findUserByEmail(input.email, tx);
     if (!user) {
       return { isValid: false as const, reason: 'invalid' as const };
     }
@@ -91,9 +90,36 @@ export async function confirmPasswordReset(input: {
   resetToken: string;
   newPassword: string;
 }): Promise<void> {
-  let payload: { userId: number; authCodeId: number };
+  const payload = await verifyResetTokenOrThrow(input.resetToken);
+  const now = new Date();
+  const authCode = requireUsableResetAuthCode({
+    authCode: await findAuthCodeById(payload.authCodeId),
+    userId: payload.userId,
+    now,
+  });
+
+  // Hash password outside the DB transaction to avoid holding a connection during Argon2id.
+  const passwordHash = await hashPassword(input.newPassword);
+
+  await getDb().transaction(async (tx) => {
+    const isConsumed = await consumeAuthCode({ authCodeId: authCode.id, now }, tx);
+    if (!isConsumed) {
+      throw new UnprocessableEntityError(
+        'Invalid password reset code',
+        AUTH_ERROR_CODES.INVALID_RESET_CODE,
+      );
+    }
+
+    await updateUserPasswordAndVerify({ userId: payload.userId, passwordHash }, tx);
+    await revokeAllUserSessions({ userId: payload.userId, revokedAt: now }, tx);
+  });
+}
+
+async function verifyResetTokenOrThrow(
+  resetToken: string,
+): Promise<{ userId: number; authCodeId: number }> {
   try {
-    payload = await verifyResetToken(input.resetToken);
+    return await verifyResetToken(resetToken);
   } catch (err) {
     if (err instanceof Error && err.name === 'JWTExpired') {
       throw new UnprocessableEntityError(
@@ -110,13 +136,17 @@ export async function confirmPasswordReset(input: {
       { cause: err },
     );
   }
+}
 
-  const now = new Date();
-  const authCode = await findAuthCodeById(payload.authCodeId);
-
+function requireUsableResetAuthCode(input: {
+  authCode: AuthCodeRecord | null;
+  userId: number;
+  now: Date;
+}): AuthCodeRecord {
+  const { authCode, userId, now } = input;
   if (
     !authCode ||
-    authCode.userId !== payload.userId ||
+    authCode.userId !== userId ||
     authCode.purpose !== AUTH_CODE_PURPOSE.PASSWORD_RESET ||
     authCode.consumedAt !== null ||
     authCode.attempts >= AUTH_CODE_MAX_ATTEMPTS
@@ -134,19 +164,5 @@ export async function confirmPasswordReset(input: {
     );
   }
 
-  // Hash password outside the DB transaction to avoid holding a connection during Argon2id.
-  const passwordHash = await hashPassword(input.newPassword);
-
-  await getDb().transaction(async (tx) => {
-    const isConsumed = await consumeAuthCode({ authCodeId: authCode.id, now }, tx);
-    if (!isConsumed) {
-      throw new UnprocessableEntityError(
-        'Invalid password reset code',
-        AUTH_ERROR_CODES.INVALID_RESET_CODE,
-      );
-    }
-
-    await updateUserPasswordAndVerify({ userId: payload.userId, passwordHash }, tx);
-    await revokeAllUserSessions({ userId: payload.userId, revokedAt: now }, tx);
-  });
+  return authCode;
 }
