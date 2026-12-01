@@ -154,6 +154,7 @@ async function sendAiServiceRequest(input: {
 }
 
 async function cancelResponseBody(response: Response): Promise<void> {
+  // Best-effort cancel so unread bodies release keep-alive sockets without masking caller errors.
   await response.body?.cancel().catch(() => undefined);
 }
 
