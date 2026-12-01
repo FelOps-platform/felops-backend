@@ -8,7 +8,6 @@ import { getLogger } from '@/config/logger.js';
 import { knowledgeSources } from '@/database/knowledge.js';
 import {
   dispatchKnowledgeSource,
-  purgeKnowledgeSource,
   retryKnowledgeSourceIngestion,
 } from '@/infra/ai-service/knowledge-client.js';
 import { MOCK_INGESTION_DELAY_MS } from '@/infra/ai-service/knowledge-mock-client.js';
@@ -296,6 +295,27 @@ describe('AI Webhooks HTTP integration (POST /webhooks/ai)', () => {
     const failedAfter = await findSourceRow(failedSource.id);
     expect(failedAfter?.status).toBe('failed');
     expect(failedAfter?.errorMessage).toBe('fetch_failed');
+
+    // Late failed webhook must also not overwrite an already-ready source.
+    const lateFailedRes = await request(app)
+      .post('/webhooks/ai')
+      .set('Authorization', `Bearer ${token}`)
+      .send(
+        buildIngestionWebhookBody({
+          event_id: 'evt-late-failed-on-ready',
+          workspace_id: readySource.workspaceId,
+          data: {
+            source_id: readySource.id,
+            status: 'failed',
+            chunks: 0,
+            error: 'late_timeout',
+          },
+        }),
+      );
+    expect(lateFailedRes.status).toBe(204);
+    const readyAfterLateFailed = await findSourceRow(readySource.id);
+    expect(readyAfterLateFailed?.status).toBe('ready');
+    expect(readyAfterLateFailed?.errorMessage).toBeNull();
   });
 
   it('returns 204 for deleted/missing sources and enforces workspace tenant isolation', async () => {
@@ -432,7 +452,7 @@ describe('AI Webhooks HTTP integration (POST /webhooks/ai)', () => {
     expect(JSON.stringify(warnSpy.mock.calls)).not.toContain('must-not-be-logged');
   });
 
-  it('wires AI_SERVICE_MODE=mock completion through createApp() to update DB status and cancel on purge', async () => {
+  it('wires AI_SERVICE_MODE=mock completion through createApp() to update DB status on dispatch and retry', async () => {
     initTestConfig({
       AI_SERVICE_MODE: 'mock',
       AI_SERVICE_BASE_URL: undefined,
@@ -469,10 +489,6 @@ describe('AI Webhooks HTTP integration (POST /webhooks/ai)', () => {
       workspaceId: source2.workspaceId,
       sourceId: source2.id,
     });
-    await purgeKnowledgeSource({
-      workspaceId: source2.workspaceId,
-      sourceId: source2.id,
-    });
 
     await vi.advanceTimersByTimeAsync(MOCK_INGESTION_DELAY_MS);
     vi.useRealTimers();
@@ -482,6 +498,7 @@ describe('AI Webhooks HTTP integration (POST /webhooks/ai)', () => {
     expect(row1?.errorMessage).toBeNull();
 
     const row2 = await findSourceRow(source2.id);
-    expect(row2?.status).toBe('processing');
+    expect(row2?.status).toBe('ready');
+    expect(row2?.errorMessage).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { getDb } from '../../config/db.js';
 import type { DbExecutor } from '../../config/db.js';
 import { knowledgeSources } from '../../database/knowledge.js';
@@ -21,11 +21,13 @@ export async function updateKnowledgeSourceIngestionStatus(
     eq(knowledgeSources.workspaceId, input.workspaceId),
   );
 
-  // Never regress a source that has already reached a terminal ready/failed state.
+  // Never regress a ready/failed source back to processing, and keep ready strictly terminal.
   const whereClause =
     input.status === 'processing'
       ? and(baseScope, eq(knowledgeSources.status, 'processing'))
-      : baseScope;
+      : input.status === 'failed'
+        ? and(baseScope, ne(knowledgeSources.status, 'ready'))
+        : baseScope;
 
   await tx
     .update(knowledgeSources)

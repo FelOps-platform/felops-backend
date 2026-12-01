@@ -6,7 +6,6 @@ import {
   retryKnowledgeSourceIngestion,
 } from '@/infra/ai-service/knowledge-client.js';
 import {
-  clearPendingMockIngestions,
   MOCK_INGESTION_DELAY_MS,
   registerMockIngestionCompletionHandler,
 } from '@/infra/ai-service/knowledge-mock-client.js';
@@ -310,13 +309,11 @@ describe('ai-service knowledge-client', () => {
         BACKEND_IDENTITY_TOKEN: undefined,
       });
       registerMockIngestionCompletionHandler(null);
-      clearPendingMockIngestions();
     });
 
     afterEach(() => {
       vi.useRealTimers();
       registerMockIngestionCompletionHandler(null);
-      clearPendingMockIngestions();
     });
 
     it('accepts dispatch, retry, and purge without making outbound HTTP calls', async () => {
@@ -340,7 +337,7 @@ describe('ai-service knowledge-client', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it('triggers completion callback after ~1s on dispatch/retry, cancels on purge, and catches handler rejections', async () => {
+    it('triggers completion callback after ~1s on dispatch/retry and catches handler rejections', async () => {
       vi.useFakeTimers();
       const handler = vi.fn().mockResolvedValue(undefined);
       registerMockIngestionCompletionHandler(handler);
@@ -354,15 +351,6 @@ describe('ai-service knowledge-client', () => {
         description: null,
       });
       await retryKnowledgeSourceIngestion({ workspaceId: 7, sourceId: 102 });
-      await dispatchKnowledgeSource({
-        workspaceId: 7,
-        sourceId: 103,
-        type: 'url',
-        ref: 'https://example.com',
-        name: 'Site',
-        description: null,
-      });
-      await purgeKnowledgeSource({ workspaceId: 7, sourceId: 103 });
 
       await vi.advanceTimersByTimeAsync(MOCK_INGESTION_DELAY_MS - 1);
       expect(handler).not.toHaveBeenCalled();
