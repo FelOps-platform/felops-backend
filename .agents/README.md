@@ -7,8 +7,7 @@ file, never a copy. `bash bin/check-agent-workflow.sh` fails when copies or bloa
 | Path | Owner of |
 | --- | --- |
 | `AGENTS.md` | Commands, invariants, working agreement, docs routing table (≤ 160 lines) |
-| `.agents/skills/<name>/SKILL.md` | Skills, which are also slash commands: `/onboard /design /plan /implement /ship` |
-| `docs/standards/review-guide.md` | Canonical code review guide behind the `/review-guide` OpenCode command |
+| `.agents/skills/<name>/SKILL.md` | Every skill **and** every command: `/onboard /design /plan /implement /ship /review-guide` are skills |
 | `.agents/roles/{explorer,implementer,reviewer}.md` | Role playbooks (boundary, verification, output contract) |
 | `.agents/lib/doc-reminder-rules.mjs` | Docs-reminder path rules and message |
 | `.agents/hooks.json`, `.agents/hooks/` | Antigravity-only: safety gate and reminder adapter |
@@ -18,14 +17,13 @@ file, never a copy. `bash bin/check-agent-workflow.sh` fails when copies or bloa
 
 | Host | Reads natively | Adapter files |
 | --- | --- | --- |
-| OpenCode | `AGENTS.md`, `.agents/skills`, `.claude/skills` (same name registers once) | `.opencode/agents/` (permissions + pointer), `.opencode/commands/` (3-line wrappers; `/review-guide` points at the shared standard; OpenCode has no skill-as-command), `.opencode/plugins/doc-reminder/`, `opencode.json` |
+| OpenCode | `AGENTS.md`, `.agents/skills`, `.claude/skills` (same name registers once) | `.opencode/agents/` (permissions + pointer), `.opencode/commands/` (3-line wrappers; OpenCode has no skill-as-command), `.opencode/plugins/doc-reminder/`, `opencode.json` |
 | Antigravity | `AGENTS.md`, `.agents/skills`, `.agents/hooks.json`, `.agents/agents` | the `.agents/` entries above |
 | Cursor | `AGENTS.md`, `.agents/skills` | `.cursor/agents/`, `.cursor/hooks.json` + hook, `.cursor/rules/10-api-express.mdc` (`api/**` glob pointer) |
 | Claude Code | `CLAUDE.md` (`@AGENTS.md`), `.claude/skills` | `.claude/skills` (symlink to `../.agents/skills`), `.claude/agents/`, `.claude/settings.json` + hook |
 
 Commands are skills because Antigravity, Claude Code, and Cursor expose skills as slash commands; a
-separate commands directory would only add stubs. Only OpenCode needs wrappers. `/review-guide` is
-the exception: it is a full OpenCode command backed by `docs/standards/review-guide.md`, not a skill.
+separate commands directory would only add stubs. Only OpenCode needs wrappers.
 
 **Windows:** `.claude/skills` is a Git symlink. Enable it with `git config core.symlinks true` (needs
 Developer Mode or an elevated shell) and re-checkout; otherwise Git writes a one-line text file and
@@ -60,7 +58,5 @@ host allows and says so when it cannot. Personal overrides belong in user config
 ## Maintain
 
 Add a skill: create `.agents/skills/<name>/SKILL.md` (`name` equals the directory, one-sentence
-trigger-based `description`); nothing else to register. Add a command: create
-`.opencode/commands/<name>.md`; wrappers point at a skill, while `/review-guide` points at
-`docs/standards/review-guide.md`. Add a role: write `.agents/roles/<role>.md`, then a pointer adapter
-per host. Change reminder rules only in `doc-reminder-rules.mjs`.
+trigger-based `description`); nothing else to register. Add a role: write `.agents/roles/<role>.md`,
+then a pointer adapter per host. Change reminder rules only in `doc-reminder-rules.mjs`.

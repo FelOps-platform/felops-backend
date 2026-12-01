@@ -71,7 +71,7 @@ for (const file of skillFiles) {
   assert.equal(names.has(dir), false, `duplicate skill name ${dir}: ${names.get(dir)} and ${file}`);
   names.set(dir, file);
 }
-const required = ['adr-writer', 'diagnosing-bugs', 'express-api', 'gitbook-docs', 'grill-me-with-doc', 'implementation-planner', 'pr-prep', 'tdd',
+const required = ['adr-writer', 'diagnosing-bugs', 'express-api', 'gitbook-docs', 'grill-me-with-doc', 'implementation-planner', 'pr-prep', 'review-guide', 'tdd',
   'design', 'implement', 'onboard', 'plan', 'ship'];
 assert.deepEqual([...names.keys()].sort(), [...required].sort(), 'unexpected or missing skills');
 
@@ -153,12 +153,8 @@ assert.deepEqual(ocCommands, ['design', 'implement', 'onboard', 'plan', 'review-
 for (const name of ocCommands) {
   const text = read(`.opencode/commands/${name}.md`);
   assert.match(text, /^---\ndescription: .+\n---\n/, `${name}: command needs a description`);
-  assert.ok(lineCount(`.opencode/commands/${name}.md`) <= 8, `${name}: commands are wrappers, not copies`);
-  if (name === 'review-guide') {
-    assert.ok(text.includes('docs/standards/review-guide.md'), 'review-guide: must point at its canonical guide');
-    continue;
-  }
   assert.ok(text.includes(`.agents/skills/${name}/SKILL.md`) && names.has(name), `${name}: must point at its canonical skill`);
+  assert.ok(lineCount(`.opencode/commands/${name}.md`) <= 8, `${name}: commands are wrappers, not copies`);
 }
 
 const ocConfig = JSON.parse(read('opencode.json'));

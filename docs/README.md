@@ -17,7 +17,6 @@ This directory is the source of truth for the Backend API, data model, and produ
 | Email delivery (EmailJS) | [development/email.md](development/email.md) |
 | AI Service boundary | [ai-service-integration/ai-service-contract.md](ai-service-integration/ai-service-contract.md) |
 | Engineering rules | [standards/engineering-conventions.md](standards/engineering-conventions.md) |
-| Code review guide | [standards/review-guide.md](standards/review-guide.md) |
 | Express 5 API conventions | [standards/express-conventions.md](standards/express-conventions.md) |
 | AI engineering rules | [standards/ai-engineering-rules.md](standards/ai-engineering-rules.md) |
 | Durable decisions | [adr/README.md](adr/README.md) |
