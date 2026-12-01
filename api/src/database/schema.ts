@@ -5,3 +5,4 @@ export * from './agents.js';
 export * from './integrations.js';
 export * from './knowledge.js';
 export * from './conversations.js';
+export * from './webhooks.js';

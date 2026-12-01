@@ -12,6 +12,7 @@ The canonical table, column, enum, and relationship definitions live in [schema.
 | Workspace configuration | `workspace_action_settings`, `workspaces_integrations`, `oauth_states`, `workspaces_channels` | Workspace-scoped settings, OAuth state, and channel instances. |
 | Conversations and executions | `conversations`, `messages`, `executions`, `approvals` | Conversations own messages. Executions and approvals reference a conversation. |
 | Knowledge | `knowledge_sources`, `agents_knowledge_sources` | Sources are workspace-wide and shared through agent assignments. |
+| Internal webhooks | `processed_webhook_events` | Durable `event_id` deduplication ledger for `POST /webhooks/ai`. |
 
 ## Relationships
 
