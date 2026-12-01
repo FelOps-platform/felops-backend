@@ -1,8 +1,3 @@
----
-name: review-guide
-description: "Use after implementing a feature or when given a branch, diff, or PR to produce a risk-ordered, human-friendly code review guide."
----
-
 # Code Review Guide
 
 Produce a concise, cognitive-load-aware review guide that helps a human reviewer build an accurate
@@ -14,7 +9,7 @@ noise.
 Activate when asked for a review guide or walkthrough after implementing a feature/slice, or when
 given a branch, commit range, working-tree diff, or PR.
 
-Inspect primary sources directly before writing—never author a guide from memory:
+Inspect primary sources directly before writing. Never author a guide from memory:
 
 1. **Diff & branch state:** `git status -sb`, `git log --oneline <base>..HEAD`, and
    `git diff --stat <base>..HEAD` (or `bash bin/diff.sh` when untracked files are present).
@@ -40,11 +35,13 @@ risk.
 
 ## 3. Attention Budgeting & Reading Order
 
-Default alphabetical `git diff` order causes positional fatigue—reviewers spend peak focus on early
+Default alphabetical `git diff` order causes positional fatigue. Reviewers spend peak focus on early
 boilerplate and skim critical bugs buried at the bottom. Always reorder into two buckets:
 
-### Bucket A — Core Stops (80% of reviewer time)
+### Bucket A: Core Stops (80% of reviewer time)
+
 Order stops **top-down by risk and mental-model dependency** (skip absent layers):
+
 1. **Contracts & boundaries:** Public/internal routes, auth/authz middleware, input schemas, and
    external API/webhook contracts.
 2. **Data, state & concurrency:** Migrations, schema/index changes, transactions, idempotency,
@@ -54,8 +51,10 @@ Order stops **top-down by risk and mental-model dependency** (skip absent layers
 4. **Integration, UI & bootstrap wiring:** App/server composition, background jobs, and cross-module
    glue.
 
-### Bucket B — Low-Risk / Skim Table (20% of reviewer time)
+### Bucket B: Low-Risk / Skim Table (20% of reviewer time)
+
 Move mechanical, repetitive, or auto-generated diffs out of the main stops into a compact table:
+
 - Thin pass-through controllers/routers, type re-exports, pure renames/formatting
 - Auto-generated artifacts (OpenAPI YAML, Drizzle `snapshot.json`, lockfiles)
 - Unit/integration tests (summarize *what contracts they prove* and link the file)
@@ -75,10 +74,10 @@ Move mechanical, repetitive, or auto-generated diffs out of the main stops into 
   **Judgment Calls** rather than presenting the diff as flawless.
 - **Honest verification:** Separate (a) **Observed automated checks** (exact commands + counts),
   (b) **Reproducible manual steps** (if UI, deploy, or live integration is involved), and
-  (c) **Explicit coverage gaps** (what tests could *not* prove—e.g., live third-party behavior,
+  (c) **Explicit coverage gaps** (what tests could *not* prove, e.g., live third-party behavior,
   populated-table migrations, multi-replica races).
 - **Operational flags upfront:** Surface new env vars/secrets, DB migrations, external dashboard
-  settings, breaking contract changes, and rollback caveats at the top—never bury them at the end.
+  settings, breaking contract changes, and rollback caveats at the top. Never bury them at the end.
 
 ## 5. Output Template
 
@@ -86,7 +85,7 @@ Adapt sections to the chosen tier (drop omitted sections cleanly rather than lea
 Keep Mermaid labels quoted when they contain special characters and avoid HTML tags.
 
 ````markdown
-# Review Guide — <Feature / Slice Name> (`<branch>`)
+# Review Guide: <Feature / Slice Name> (`<branch>`)
 
 > **TL;DR**
 > - **Behavioral delta:** <1–2 sentences on what changes for users/callers and why>
@@ -110,13 +109,13 @@ flowchart LR
 
 ## Core Walkthrough (~<N> min)
 
-### 1. <Highest-Risk Area — e.g., Auth & Request Boundary>
-- [`file.ts` (L10–L45)](file:///abs/path/to/file.ts#L10-L45) — <Why this exists + key invariant>.
+### 1. <Highest-Risk Area, e.g., Auth & Request Boundary>
+- [`file.ts` (L10–L45)](file:///abs/path/to/file.ts#L10-L45): <Why this exists + key invariant>.
 - **What to verify:** <Specific bug class, security boundary, or edge case to check>.
 - **Trade-off / rejected alternative:** *(include only when non-obvious)* <Why X over Y>.
 
-### 2. <Next Risk Area — e.g., State Transition & Persistence>
-- [`repo.ts` (L15–L40)](file:///abs/path/to/repo.ts#L15-L40) — <Key invariant>.
+### 2. <Next Risk Area, e.g., State Transition & Persistence>
+- [`repo.ts` (L15–L40)](file:///abs/path/to/repo.ts#L15-L40): <Key invariant>.
 - **What to verify:** <Specific concurrency, tenancy, or rollback check>.
 
 ## Judgment Calls for Reviewer *(omit only for trivial Small diffs)*
@@ -134,9 +133,9 @@ flowchart LR
 ## Verification & Coverage Gaps
 
 - **Observed automated checks:**
-  - `<exact command>` — passed (`<exact count/output>`)
-  - `<unrun or blocked command>` — **not run** (`<reason>`)
-- **Manual verification (if applicable):** `<Reproducible steps or "None — fully covered by integration tests">`
+  - `<exact command>`: passed (`<exact count/output>`)
+  - `<unrun or blocked command>`: **not run** (`<reason>`)
+- **Manual verification (if applicable):** `<Reproducible steps or "None: fully covered by integration tests">`
 - **Coverage gaps:** `<Honest list of what automated tests do not verify (e.g., live third-party API, multi-replica contention, populated-DB migration)>`
 
 ## Change-Specific Checklist

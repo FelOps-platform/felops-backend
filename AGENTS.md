@@ -54,6 +54,6 @@ Server startup loads runtime secrets from Infisical (`api/.env.example` names bo
 
 ## Agent harness
 
-- Canonical skills & commands (`/onboard /design /plan /implement /ship`): `.agents/skills/` (all hosts).
+- Canonical skills (`/onboard /design /plan /implement /ship`): `.agents/skills/` (all hosts). OpenCode also exposes `/review-guide` from `.opencode/commands/review-guide.md`, backed by `docs/standards/review-guide.md`.
 - Canonical roles (`explorer`, `implementer`, `reviewer`): `.agents/roles/`; host adapters stay thin pointers.
 - Layout, host notes, tiers, and checks: [`.agents/README.md`](.agents/README.md).

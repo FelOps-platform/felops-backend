@@ -71,7 +71,7 @@ for (const file of skillFiles) {
   assert.equal(names.has(dir), false, `duplicate skill name ${dir}: ${names.get(dir)} and ${file}`);
   names.set(dir, file);
 }
-const required = ['adr-writer', 'diagnosing-bugs', 'express-api', 'gitbook-docs', 'grill-me-with-doc', 'implementation-planner', 'pr-prep', 'review-guide', 'tdd',
+const required = ['adr-writer', 'diagnosing-bugs', 'express-api', 'gitbook-docs', 'grill-me-with-doc', 'implementation-planner', 'pr-prep', 'tdd',
   'design', 'implement', 'onboard', 'plan', 'ship'];
 assert.deepEqual([...names.keys()].sort(), [...required].sort(), 'unexpected or missing skills');
 
@@ -149,12 +149,16 @@ for (const command of ['git push', 'git merge', 'git rebase', 'git reset', 'git 
 assert.ok(hasRule(rulesOf('.opencode/agents/implementer.md'), 'subagent', '*', 'deny'), 'implementer must not launch subagents');
 
 const ocCommands = readdirSync('.opencode/commands').map((file) => file.replace(/\.md$/, '')).sort();
-assert.deepEqual(ocCommands, ['design', 'implement', 'onboard', 'plan', 'ship'], 'OpenCode must expose the full command set');
+assert.deepEqual(ocCommands, ['design', 'implement', 'onboard', 'plan', 'review-guide', 'ship'], 'OpenCode must expose the full command set');
 for (const name of ocCommands) {
   const text = read(`.opencode/commands/${name}.md`);
   assert.match(text, /^---\ndescription: .+\n---\n/, `${name}: command needs a description`);
-  assert.ok(text.includes(`.agents/skills/${name}/SKILL.md`) && names.has(name), `${name}: must point at its canonical skill`);
   assert.ok(lineCount(`.opencode/commands/${name}.md`) <= 8, `${name}: commands are wrappers, not copies`);
+  if (name === 'review-guide') {
+    assert.ok(text.includes('docs/standards/review-guide.md'), 'review-guide: must point at its canonical guide');
+    continue;
+  }
+  assert.ok(text.includes(`.agents/skills/${name}/SKILL.md`) && names.has(name), `${name}: must point at its canonical skill`);
 }
 
 const ocConfig = JSON.parse(read('opencode.json'));
