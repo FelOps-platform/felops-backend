@@ -80,7 +80,7 @@ Deliver the 5 Workspace Knowledge endpoints, Cloudinary private raw storage, AI 
 
 ### AI webhooks (`POST /webhooks/ai`)
 
-- **Deduplication:** Validate the envelope from [ai-service-contract.md §6.3 & §9](../../ai-service-integration/ai-service-contract.md) and record `event_id` in a bounded in-memory cache only after handler success.
+- **Deduplication:** Validate the envelope from [ai-service-contract.md §6.3 & §9](../../ai-service-integration/ai-service-contract.md) and claim `event_id` durably in `processed_webhook_events` (`ON CONFLICT DO NOTHING`) inside the same PostgreSQL transaction as the handler so retries, restarts, and multi-instance replicas stay idempotent.
 - **Status updates:** For `ingestion.status`, update `status` and `errorMessage` (truncate `error` to 1000 chars on `failed`; clear to `null` on `ready`). Accept `chunks` without persisting (no DB column).
 - **Idempotency:** Return `204` for unknown or deleted sources, ignore out-of-order `processing` updates on `ready`/`failed` sources, and log a warning + `204` for unknown future event types.
 - **Mock completion wiring:** In `AI_SERVICE_MODE=mock`, register the `~1s` `unref()`'d completion callback from app/server bootstrap so `infra/` never imports `modules/`.
@@ -102,8 +102,8 @@ Implement one slice at a time (each independently green, zero premature scaffold
 ### Slice 2 — AI Webhooks (`feat/ai-webhooks`)
 
 - [x] **Done** · **Depends on:** Slice 1 · **Satisfies:** `AC-4`, `AC-7 (partial — internal OpenAPI)`
-- **Scope:** `AI_IDENTITY_TOKEN` auth middleware, `POST /webhooks/ai` receiver + dedup cache, `ingestion.status` handler + mock completion wiring, `openapi.internal.yaml` generation.
-- **Areas:** `app.ts`, `server.ts`, `middleware/`, `infra/ai-service/`, `modules/webhooks/`, `modules/knowledge/`, `scripts/generate-openapi.ts`, `docs/api/openapi.internal.yaml`.
+- **Scope:** `AI_IDENTITY_TOKEN` auth middleware, `POST /webhooks/ai` receiver + durable `processed_webhook_events` dedup table/migration, `ingestion.status` handler (`ready` strictly terminal) + mock completion wiring, `openapi.internal.yaml` generation.
+- **Areas:** `app.ts`, `middleware/`, `database/`, `drizzle/`, `infra/ai-service/`, `modules/webhooks/`, `modules/knowledge/`, `scripts/generate-openapi.ts`, `docs/api/openapi.internal.yaml`, `docs/database/`.
 - **Key tests:** `401` token mismatch, `400`/`413` body errors, `ready`/`failed` + 1000-char truncation, stale `processing` non-regression, deleted source & cross-workspace `204`, duplicate `event_id` + retry-after-failure, unknown event `204`, malformed `422`, `AI_SERVICE_MODE=mock` completion & purge cancellation.
 - **Session notes:** Verified lint, format, typecheck, build, 14 test files / 69 tests, `openapi:check` (client + internal), docs/harness checks, and fresh-eyes review pass.
 
@@ -128,5 +128,6 @@ Implement one slice at a time (each independently green, zero premature scaffold
   - **Orphaned blobs & duplicate races:** Pre-check deduplication plus compensating cleanup on PG `23505` and AI dispatch failure.
 - **Deploy order:**
   1. Populate Infisical secrets (`AI_SERVICE_MODE`, `AI_IDENTITY_TOKEN`, `CLOUDINARY_*`, plus `AI_SERVICE_BASE_URL`/`BACKEND_IDENTITY_TOKEN` if `http`) and confirm Cloudinary PDF/ZIP delivery is enabled.
-  2. Deploy code (no DB migrations required).
+  2. Apply the Slice 2 Drizzle migration (`processed_webhook_events`) via `npm run database:migrate --prefix api`.
+  3. Deploy code.
 - **Rollback:** Zero DB migrations — any PR reverts cleanly via `git revert`.

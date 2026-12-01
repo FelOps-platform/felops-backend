@@ -1,30 +1,41 @@
+import { getDb } from '../../config/db.js';
 import { getLogger } from '../../config/logger.js';
 import { applyIngestionStatusUpdate } from '../knowledge/knowledge.service.js';
+import { claimWebhookEvent } from './webhooks.repository.js';
 import type { AiWebhookEvent } from './webhooks.schemas.js';
-import { hasProcessedWebhookEvent, markWebhookEventProcessed } from './webhooks.stores.js';
 
 export async function handleAiWebhookEvent(event: AiWebhookEvent): Promise<void> {
-  if (hasProcessedWebhookEvent({ eventId: event.event_id })) {
-    return;
-  }
+  // Claim event_id and apply DB updates in one transaction so retries are safe across restarts and replicas.
+  const isUnknownEvent = await getDb().transaction(async (tx) => {
+    const isFirstDelivery = await claimWebhookEvent(
+      { eventId: event.event_id, eventType: event.type },
+      tx,
+    );
+    if (!isFirstDelivery) {
+      return false;
+    }
 
-  switch (event.kind) {
-    case 'ingestion.status':
-      await applyIngestionStatusUpdate({
-        workspaceId: event.workspace_id,
-        sourceId: event.data.source_id,
-        status: event.data.status,
-        error: event.data.error,
-      });
-      break;
-    case 'unknown':
-      getLogger().warn(
-        { eventId: event.event_id, type: event.type, workspaceId: event.workspace_id },
-        'Ignoring unknown AI webhook event type',
-      );
-      break;
-  }
+    switch (event.kind) {
+      case 'ingestion.status':
+        await applyIngestionStatusUpdate(
+          {
+            workspaceId: event.workspace_id,
+            sourceId: event.data.source_id,
+            status: event.data.status,
+            error: event.data.error,
+          },
+          tx,
+        );
+        return false;
+      case 'unknown':
+        return true;
+    }
+  });
 
-  // Record deduplication only after successful handling so failed deliveries can be retried.
-  markWebhookEventProcessed({ eventId: event.event_id });
+  if (isUnknownEvent) {
+    getLogger().warn(
+      { eventId: event.event_id, type: event.type, workspaceId: event.workspace_id },
+      'Ignoring unknown AI webhook event type',
+    );
+  }
 }

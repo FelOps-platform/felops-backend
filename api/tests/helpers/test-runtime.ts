@@ -18,7 +18,6 @@ import { signAccessToken } from '@/modules/auth/auth.crypto.js';
 import { createUser } from '@/modules/auth/auth.repository.js';
 import type { UserRecord } from '@/modules/auth/auth.repository.js';
 import { clearAuthStores } from '@/modules/auth/auth.stores.js';
-import { clearWebhookStores } from '@/modules/webhooks/webhooks.stores.js';
 import { insertWorkspace } from '@/modules/workspaces/workspaces.repository.js';
 import type { WorkspaceRecord } from '@/modules/workspaces/workspaces.repository.js';
 
@@ -94,7 +93,6 @@ export async function createTestRuntime(): Promise<TestRuntime> {
   initTestConfig();
   clearAuthStores();
   resetActionCatalog();
-  clearWebhookStores();
   registerMockIngestionCompletionHandler(null);
 
   const emailSender = createEmailRecorder();
@@ -128,7 +126,6 @@ export async function createTestRuntime(): Promise<TestRuntime> {
       initTestConfig();
       clearAuthStores();
       resetActionCatalog();
-      clearWebhookStores();
       emailSender.clear();
       bindEmailMocks(emailSender);
       await pglite.exec(truncateSql);

@@ -6,11 +6,13 @@ import { getDb } from '@/config/db.js';
 import { getConfig } from '@/config/env.js';
 import { getLogger } from '@/config/logger.js';
 import { knowledgeSources } from '@/database/knowledge.js';
+import { processedWebhookEvents } from '@/database/webhooks.js';
 import {
   dispatchKnowledgeSource,
   retryKnowledgeSourceIngestion,
 } from '@/infra/ai-service/knowledge-client.js';
 import { MOCK_INGESTION_DELAY_MS } from '@/infra/ai-service/knowledge-mock-client.js';
+import * as knowledgeRepository from '@/modules/knowledge/knowledge.repository.js';
 import { createTestRuntime, initTestConfig, seedOwner } from '../helpers/test-runtime.js';
 import type { TestRuntime } from '../helpers/test-runtime.js';
 
@@ -374,10 +376,10 @@ describe('AI Webhooks HTTP integration (POST /webhooks/ai)', () => {
       status: 'processing',
     });
 
-    // Simulate transient DB failure on first delivery: event_id must NOT be cached.
-    vi.spyOn(getDb(), 'update').mockImplementationOnce(() => {
-      throw new Error('transient database outage');
-    });
+    // Simulate transient DB failure inside the transaction: event_id claim must roll back.
+    vi.spyOn(knowledgeRepository, 'updateKnowledgeSourceIngestionStatus').mockRejectedValueOnce(
+      new Error('transient database outage'),
+    );
 
     const failedAttempt = await request(app)
       .post('/webhooks/ai')
@@ -392,8 +394,13 @@ describe('AI Webhooks HTTP integration (POST /webhooks/ai)', () => {
     expect(failedAttempt.status).toBe(500);
     expect(failedAttempt.body).toEqual({ error: { code: 'INTERNAL_ERROR' } });
     expect((await findSourceRow(source.id))?.status).toBe('processing');
+    const claimedAfterRollback = await getDb()
+      .select()
+      .from(processedWebhookEvents)
+      .where(eq(processedWebhookEvents.eventId, 'evt-dedup-1'));
+    expect(claimedAfterRollback).toHaveLength(0);
 
-    // Retry with the same event_id succeeds now that DB is healthy.
+    // Retry with the same event_id succeeds and persists the event_id durably.
     const retryAttempt = await request(app)
       .post('/webhooks/ai')
       .set('Authorization', `Bearer ${token}`)
@@ -406,6 +413,11 @@ describe('AI Webhooks HTTP integration (POST /webhooks/ai)', () => {
       );
     expect(retryAttempt.status).toBe(204);
     expect((await findSourceRow(source.id))?.status).toBe('ready');
+    const claimedAfterCommit = await getDb()
+      .select()
+      .from(processedWebhookEvents)
+      .where(eq(processedWebhookEvents.eventId, 'evt-dedup-1'));
+    expect(claimedAfterCommit).toHaveLength(1);
 
     // Manually flip row back to processing; re-delivering the same event_id must be ignored.
     await getDb()
