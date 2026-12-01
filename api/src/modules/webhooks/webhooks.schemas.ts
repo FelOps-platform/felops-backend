@@ -26,14 +26,13 @@ type IngestionStatusData = z.infer<typeof ingestionStatusDataSchema>;
 type AiWebhookEnvelope = z.infer<typeof aiWebhookEnvelopeSchema>;
 
 type IngestionStatusWebhookEvent = Omit<AiWebhookEnvelope, 'type' | 'data'> & {
-  kind: 'ingestion.status';
   type: 'ingestion.status';
   data: IngestionStatusData;
 };
 
-type UnknownAiWebhookEvent = Omit<AiWebhookEnvelope, 'data'> & {
-  kind: 'unknown';
-  data: Record<string, unknown>;
+type UnknownAiWebhookEvent = Omit<AiWebhookEnvelope, 'type'> & {
+  type: 'unknown';
+  rawType: string;
 };
 
 export type AiWebhookEvent = IngestionStatusWebhookEvent | UnknownAiWebhookEvent;
@@ -54,7 +53,6 @@ export const aiWebhookRequestSchema = aiWebhookEnvelopeSchema.transform(
 
       return {
         ...envelope,
-        kind: 'ingestion.status',
         type: 'ingestion.status',
         data: parsedData.data,
       };
@@ -62,7 +60,8 @@ export const aiWebhookRequestSchema = aiWebhookEnvelopeSchema.transform(
 
     return {
       ...envelope,
-      kind: 'unknown',
+      type: 'unknown',
+      rawType: envelope.type,
     };
   },
 );
