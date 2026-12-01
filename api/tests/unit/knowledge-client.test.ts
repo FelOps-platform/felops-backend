@@ -1,5 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getConfig, initConfig } from '@/config/env.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   dispatchKnowledgeSource,
   purgeKnowledgeSource,
@@ -14,10 +13,6 @@ describe('ai-service knowledge-client', () => {
     fetchMock.mockReset();
     vi.stubGlobal('fetch', fetchMock);
     initTestConfig();
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
   });
 
   describe('dispatchKnowledgeSource', () => {
@@ -290,13 +285,20 @@ describe('ai-service knowledge-client', () => {
         code: 'UPSTREAM_UNAVAILABLE',
         details: [{ service: 'ai_service' }],
       });
+
+      fetchMock.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+
+      await expect(purgeKnowledgeSource({ workspaceId: 7, sourceId: 101 })).rejects.toMatchObject({
+        statusCode: 503,
+        code: 'UPSTREAM_UNAVAILABLE',
+        details: [{ service: 'ai_service' }],
+      });
     });
   });
 
   describe('AI_SERVICE_MODE=mock', () => {
     beforeEach(() => {
-      initConfig({
-        ...getConfig(),
+      initTestConfig({
         AI_SERVICE_MODE: 'mock',
         AI_SERVICE_BASE_URL: undefined,
         BACKEND_IDENTITY_TOKEN: undefined,

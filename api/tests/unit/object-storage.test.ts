@@ -31,7 +31,7 @@ import {
 
 describe('object-storage (Cloudinary)', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-28T12:00:00.000Z'));
     initTestConfig();
