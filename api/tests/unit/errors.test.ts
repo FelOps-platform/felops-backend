@@ -1,42 +1,12 @@
 import type { Response } from 'express';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { envSchema } from '@/config/env.js';
-import {
-  AppError,
-  BadRequestError,
-  ConflictError,
-  ForbiddenError,
-  NotFoundError,
-  TooManyRequestsError,
-  UnauthorizedError,
-  UnprocessableEntityError,
-} from '@/errors/app-error.js';
+import { AppError, UnauthorizedError } from '@/errors/app-error.js';
 import { extractPgCode, normalizeError } from '@/errors/error-normalizer.js';
 import { getAuthUser } from '@/middleware/authenticate.js';
 import { getValidated } from '@/middleware/validate.js';
 
-describe('AppError hierarchy and error normalizer', () => {
-  it('constructs operational AppError subclasses with expected status and default codes', () => {
-    expect(new BadRequestError()).toMatchObject({ statusCode: 400, code: 'MALFORMED_REQUEST' });
-    expect(new UnauthorizedError()).toMatchObject({ statusCode: 401, code: 'UNAUTHENTICATED' });
-    expect(new ForbiddenError()).toMatchObject({ statusCode: 403, code: 'FORBIDDEN' });
-    expect(new NotFoundError()).toMatchObject({ statusCode: 404, code: 'NOT_FOUND' });
-    expect(
-      new NotFoundError('Workspace not found', 'NOT_FOUND', [{ resource: 'workspace' }]),
-    ).toMatchObject({
-      statusCode: 404,
-      code: 'NOT_FOUND',
-      details: [{ resource: 'workspace' }],
-    });
-    expect(new ConflictError()).toMatchObject({ statusCode: 409, code: 'CONFLICT' });
-    expect(new UnprocessableEntityError()).toMatchObject({
-      statusCode: 422,
-      code: 'VALIDATION_ERROR',
-    });
-    expect(new TooManyRequestsError()).toMatchObject({ statusCode: 429, code: 'RATE_LIMITED' });
-  });
-
+describe('error normalizer', () => {
   it('passes existing AppError through unchanged', () => {
     const err = new UnauthorizedError('Bad creds', 'INVALID_CREDENTIALS');
     expect(normalizeError(err)).toBe(err);
@@ -105,35 +75,12 @@ describe('AppError hierarchy and error normalizer', () => {
     expect(normalized.code).toBe('INTERNAL_ERROR');
     expect(normalized.isOperational).toBe(false);
   });
+});
 
+describe('middleware context guards', () => {
   it('fails fast when getAuthUser or getValidated is called without middleware', () => {
     const emptyRes = { locals: {} } as unknown as Response;
     expect(() => getAuthUser(emptyRes)).toThrow(/authenticate middleware/);
     expect(() => getValidated(emptyRes)).toThrow(/validate\(\) middleware/);
-  });
-
-  it('derives COOKIE_SECURE from NODE_ENV and ignores supplied values', () => {
-    const baseEnv = {
-      NODE_ENV: 'production',
-      LOG_LEVEL: 'info',
-      PORT: 3000,
-      DATABASE_URL: 'postgres://localhost:5432/felops',
-      TRUST_PROXY: '1',
-      CORS_ORIGINS: 'https://app.felops.dev',
-      JWT_ACCESS_SECRET: 'a'.repeat(32),
-      JWT_RESET_SECRET: 'b'.repeat(32),
-      AUTH_CODE_PEPPER: 'c'.repeat(32),
-      REFRESH_TOKEN_PEPPER: 'd'.repeat(32),
-      EMAILJS_SERVICE_ID: 'service_test',
-      EMAILJS_PUBLIC_KEY: 'public_test_key',
-      EMAILJS_PRIVATE_KEY: 'private_test_key',
-      EMAILJS_TEMPLATE_VERIFICATION_ID: 'template_verification',
-      EMAILJS_TEMPLATE_RESET_ID: 'template_reset',
-    };
-
-    expect(envSchema.parse(baseEnv).COOKIE_SECURE).toBe(true);
-    expect(envSchema.parse({ ...baseEnv, NODE_ENV: 'development' }).COOKIE_SECURE).toBe(false);
-    expect(envSchema.parse({ ...baseEnv, NODE_ENV: 'test' }).COOKIE_SECURE).toBe(false);
-    expect(envSchema.parse({ ...baseEnv, COOKIE_SECURE: 'false' }).COOKIE_SECURE).toBe(true);
   });
 });

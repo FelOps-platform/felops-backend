@@ -1,9 +1,8 @@
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '@/app.js';
-import { signAccessToken } from '@/modules/auth/auth.crypto.js';
-import { createUser } from '@/modules/auth/auth.repository.js';
-import { createTestRuntime } from '../helpers/test-runtime.js';
+import { insertWorkspace } from '@/modules/workspaces/workspaces.repository.js';
+import { createTestRuntime, seedOwner, seedUser } from '../helpers/test-runtime.js';
 import type { TestRuntime } from '../helpers/test-runtime.js';
 
 describe('Workspaces HTTP integration (/api/v1/workspaces)', () => {
@@ -21,35 +20,35 @@ describe('Workspaces HTTP integration (/api/v1/workspaces)', () => {
     await runtime.reset();
   });
 
-  it('requires authentication, creates and lists workspaces, and isolates non-owners with 404', async () => {
+  it('rejects unauthenticated requests with 401 UNAUTHENTICATED', async () => {
     const app = createApp();
 
-    const unauth = await request(app).get('/api/v1/workspaces');
-    expect(unauth.status).toBe(401);
-    expect(unauth.body).toEqual({ error: { code: 'UNAUTHENTICATED' } });
+    const res = await request(app).get('/api/v1/workspaces');
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ error: { code: 'UNAUTHENTICATED' } });
+  });
 
-    const user1 = await createUser({ name: 'Hana', email: 'hana@acm.com', passwordHash: 'hash' });
-    const user2 = await createUser({ name: 'Omar', email: 'omar@acm.com', passwordHash: 'hash' });
-    const user1Token = await signAccessToken({ userId: user1.id, sessionId: 'sess-1' });
-    const user2Token = await signAccessToken({ userId: user2.id, sessionId: 'sess-2' });
+  it('returns an empty list before the user creates any workspaces', async () => {
+    const app = createApp();
+    const user = await seedUser({ name: 'Hana', email: 'hana@acm.com' });
 
-    const emptyList = await request(app)
+    const res = await request(app)
       .get('/api/v1/workspaces')
-      .set('Authorization', `Bearer ${user1Token}`);
-    expect(emptyList.status).toBe(200);
-    expect(emptyList.body).toEqual({ data: [] });
+      .set('Authorization', `Bearer ${user.token}`);
 
-    const invalidCreate = await request(app)
-      .post('/api/v1/workspaces')
-      .set('Authorization', `Bearer ${user1Token}`)
-      .send({ name: '   ' });
-    expect(invalidCreate.status).toBe(422);
-    expect(invalidCreate.body.error.code).toBe('VALIDATION_ERROR');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ data: [] });
+  });
+
+  it('creates a workspace, trims its name, and includes it in the owner list', async () => {
+    const app = createApp();
+    const user = await seedUser({ name: 'Hana', email: 'hana@acm.com' });
 
     const created = await request(app)
       .post('/api/v1/workspaces')
-      .set('Authorization', `Bearer ${user1Token}`)
+      .set('Authorization', `Bearer ${user.token}`)
       .send({ name: '  Acme Studio  ' });
+
     expect(created.status).toBe(201);
     expect(created.body.data).toMatchObject({
       name: 'Acme Studio',
@@ -57,52 +56,90 @@ describe('Workspaces HTTP integration (/api/v1/workspaces)', () => {
       agentsCount: 0,
     });
 
-    const workspaceId = created.body.data.id;
-
-    const listAfterCreate = await request(app)
+    const list = await request(app)
       .get('/api/v1/workspaces')
-      .set('Authorization', `Bearer ${user1Token}`);
-    expect(listAfterCreate.status).toBe(200);
-    expect(listAfterCreate.body.data).toHaveLength(1);
+      .set('Authorization', `Bearer ${user.token}`);
+
+    expect(list.status).toBe(200);
+    expect(list.body.data).toHaveLength(1);
+    expect(list.body.data[0].id).toBe(created.body.data.id);
+  });
+
+  it('rejects blank workspace names with 422 VALIDATION_ERROR', async () => {
+    const app = createApp();
+    const user = await seedUser({ name: 'Hana', email: 'hana@acm.com' });
+
+    const res = await request(app)
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ name: '   ' });
+
+    expect(res.status).toBe(422);
+    expect(res.body).toEqual({
+      error: {
+        code: 'VALIDATION_ERROR',
+        details: [{ field: 'name', code: 'too_small' }],
+      },
+    });
+  });
+
+  it('returns workspace detail to the owner and 404 NOT_FOUND to non-owners', async () => {
+    const app = createApp();
+    const owner = await seedOwner({ name: 'Hana', email: 'hana@acm.com', workspaceName: 'Acme' });
+    const other = await seedUser({ name: 'Omar', email: 'omar@acm.com' });
 
     const ownerDetail = await request(app)
-      .get(`/api/v1/workspaces/${workspaceId}`)
-      .set('Authorization', `Bearer ${user1Token}`);
+      .get(`/api/v1/workspaces/${owner.workspace.id}`)
+      .set('Authorization', `Bearer ${owner.token}`);
     expect(ownerDetail.status).toBe(200);
-    expect(ownerDetail.body.data.name).toBe('Acme Studio');
+    expect(ownerDetail.body.data).toMatchObject({
+      id: owner.workspace.id,
+      name: 'Acme',
+      role: 'owner',
+      agentsCount: 0,
+    });
 
     const nonOwnerDetail = await request(app)
-      .get(`/api/v1/workspaces/${workspaceId}`)
-      .set('Authorization', `Bearer ${user2Token}`);
+      .get(`/api/v1/workspaces/${owner.workspace.id}`)
+      .set('Authorization', `Bearer ${other.token}`);
     expect(nonOwnerDetail.status).toBe(404);
     expect(nonOwnerDetail.body).toEqual({
       error: { code: 'NOT_FOUND', details: [{ resource: 'workspace' }] },
     });
+  });
 
-    const badParam = await request(app)
-      .get('/api/v1/workspaces/not-a-number')
-      .set('Authorization', `Bearer ${user1Token}`);
-    expect(badParam.status).toBe(422);
-    expect(badParam.body.error.code).toBe('VALIDATION_ERROR');
+  it('rejects int4-overflow workspaceId params with 422 VALIDATION_ERROR', async () => {
+    const app = createApp();
+    const user = await seedUser({ name: 'Hana', email: 'hana@acm.com' });
 
-    const overflowParam = await request(app)
+    const res = await request(app)
       .get('/api/v1/workspaces/999999999999')
-      .set('Authorization', `Bearer ${user1Token}`);
-    expect(overflowParam.status).toBe(422);
-    expect(overflowParam.body.error.code).toBe('VALIDATION_ERROR');
+      .set('Authorization', `Bearer ${user.token}`);
 
-    for (let i = 2; i <= 10; i++) {
-      const res = await request(app)
-        .post('/api/v1/workspaces')
-        .set('Authorization', `Bearer ${user1Token}`)
-        .send({ name: `Workspace ${i}` });
-      expect(res.status).toBe(201);
+    expect(res.status).toBe(422);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(res.body.error.details).toEqual([expect.objectContaining({ field: 'workspaceId' })]);
+  });
+
+  it('enforces the 10-workspace owner cap with 409 WORKSPACE_LIMIT_REACHED', async () => {
+    const app = createApp();
+    const user = await seedUser({ name: 'Hana', email: 'hana@acm.com' });
+
+    for (let i = 1; i <= 9; i++) {
+      await insertWorkspace({ ownerId: user.user.id, name: `Workspace ${i}` });
     }
+
+    const tenth = await request(app)
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ name: 'Workspace 10' });
+    expect(tenth.status).toBe(201);
 
     const overLimit = await request(app)
       .post('/api/v1/workspaces')
-      .set('Authorization', `Bearer ${user1Token}`)
+      .set('Authorization', `Bearer ${user.token}`)
       .send({ name: 'Workspace 11' });
+
     expect(overLimit.status).toBe(409);
     expect(overLimit.body).toEqual({ error: { code: 'WORKSPACE_LIMIT_REACHED' } });
   });

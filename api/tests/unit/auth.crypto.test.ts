@@ -31,11 +31,12 @@ describe('auth.crypto', () => {
 
   it('generates 6-digit codes and verifies HMAC-SHA-256 hashes', () => {
     const code = generateSixDigitCode();
+    const wrongCode = code === '000000' ? '111111' : '000000';
     expect(code).toMatch(/^\d{6}$/);
     const hash = hashAuthCode(code);
     expect(hash).toHaveLength(64);
     expect(verifyAuthCodeHash({ code, expectedHash: hash })).toBe(true);
-    expect(verifyAuthCodeHash({ code: '000000', expectedHash: hash })).toBe(code === '000000');
+    expect(verifyAuthCodeHash({ code: wrongCode, expectedHash: hash })).toBe(false);
   });
 
   it('generates, parses, and hashes opaque refresh tokens', () => {

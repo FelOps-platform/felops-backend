@@ -8,5 +8,7 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/**/*.test.ts'],
     hookTimeout: 30_000,
+    restoreMocks: true,
+    unstubGlobals: true,
   },
 });

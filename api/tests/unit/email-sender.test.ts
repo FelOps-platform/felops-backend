@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sendPasswordResetCode, sendVerificationCode } from '@/infra/email/email-sender.js';
 import { initTestConfig } from '../helpers/test-runtime.js';
 
@@ -10,10 +10,6 @@ describe('email-sender (EmailJS)', () => {
     fetchMock.mockReset();
     vi.stubGlobal('fetch', fetchMock);
     initTestConfig();
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
   });
 
   it('sends verification and reset templates', async () => {
@@ -34,6 +30,8 @@ describe('email-sender (EmailJS)', () => {
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(EMAILJS_SEND_URL);
+    expect(init.method).toBe('POST');
+    expect(init.signal).toBeInstanceOf(AbortSignal);
     expect(new Headers(init.headers).get('content-type')).toBe('application/json');
 
     const payload = JSON.parse(init.body as string) as {
