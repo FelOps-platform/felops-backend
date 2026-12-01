@@ -47,6 +47,7 @@ Server startup loads runtime secrets from Infisical (`api/.env.example` names bo
 | AI Service boundary (protected; edit only if asked; read section only) | `docs/ai-service-integration/ai-service-contract.md` |
 | Public GitBook docs (cross-team, Apidog-linked) | skill `gitbook-docs`, `.agents/skills/gitbook-docs/SKILL.md` |
 | Routine `api/` code & golden blueprints | skill `express-api`, `api/src/modules/workspaces/` (minimal CRUD+auth), `api/src/modules/auth/` (multi-workflow+tx), `api/tests/helpers/test-runtime.ts` (PGlite) |
+| Testing strategy & readable test standards | `docs/development/testing.md` |
 | `api/src/{app,routes,server}.ts`, global middleware/errors, Apidog OpenAPI, full `api/` PR review | `docs/standards/express-conventions.md` |
 | LLM calls, tools, RAG, agent behavior | `docs/standards/ai-engineering-rules.md` |
 | Decisions, work records, templates, docs index | `docs/adr/`, `docs/work/README.md`, `docs/templates/`, `docs/README.md` |

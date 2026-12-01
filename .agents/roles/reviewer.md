@@ -11,7 +11,7 @@ Inspect in risk order (contracts, auth/tenancy, concurrency, and failure paths b
 
 - **Correctness, concurrency & resilience:** satisfies the plan and acceptance criteria? Check edge cases, duplicate/concurrent races, PostgreSQL transaction rollback semantics, partial-failure compensating cleanup, bounded total I/O timeouts, stream cleanup, and redirect safety.
 - **Simplicity & architecture ([`engineering-conventions.md`](../../docs/standards/engineering-conventions.md) + `express-api`):** flag speculative abstractions, unused exports/seams ahead of a real caller, local wrappers duplicating shared contracts, alternate modes/stubs mixed into real adapters, layer/boundary violations, import-time I/O, and missing why-only comments on non-obvious invariants.
-- **Tests & production hygiene:** verify high-signal PGlite behavior tests covering error envelopes, tenant `404` isolation, and failure paths (no fake repositories, noisy boilerplate, or test-conditioned branches in `api/src/`). Run checks when possible.
+- **Tests & production hygiene:** verify focused, readable PGlite behavior tests per [`docs/development/testing.md`](../../docs/development/testing.md) covering error envelopes, tenant `404` isolation, and failure paths (no fake repositories, kitchen-sink tests, mock leaks, or test-conditioned branches in `api/src/`). Run checks when possible.
 - **Scope, safety, OpenAPI & docs:** cohesive commits within scope with no unrelated churn; no secrets, PII/raw SQL in logs, weakened auth/authz, or enumeration leaks; route/schema changes pass `openapi:check` with stable Apidog `operationId`s and keep `docs/work/<slug>/` and owning docs synced (`check-backend-docs.sh`).
 
 ## Return

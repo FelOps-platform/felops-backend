@@ -20,26 +20,28 @@ bash bin/check-agent-workflow.sh
 
 ## Test stack
 
-- **Vitest 5** for the runner, mocks, fake timers, and assertions.
+- **Vitest 5** for the runner, mocks, fake timers, and assertions (`restoreMocks: true` and `unstubGlobals: true` enabled globally in `api/vitest.config.ts`).
 - **Supertest** for HTTP integration through the real Express app.
 - **`@electric-sql/pglite`** for an in-memory PostgreSQL database.
 - **Real Drizzle migrations** from `api/drizzle/` applied in order.
 
-The tests execute real SQL, constraints, indexes, and transactions. Foreign-key `ON DELETE` metadata is asserted by the schema parity test; runtime cascade/SET NULL deletes are not separately exercised. Migrations run against an empty PGlite database, so populated-table migration paths are not covered. There are no `InMemory*Repository` fakes.
+The tests execute real SQL, constraints, indexes, and transactions, including runtime cascade and `SET NULL` deletes (for example, agent hard-delete in `agents.test.ts`). Migrations run against an empty PGlite database, so populated-table migration paths are not covered. There are no `InMemory*Repository` fakes.
 
 ## Test runtime
 
 `createTestRuntime()` in `api/tests/helpers/test-runtime.ts`:
 
-1. Parses a known `NODE_ENV=test` config with `envSchema` and calls `initConfig()`.
-2. Clears the in-memory refresh grace store.
-3. Creates a fresh PGlite database.
-4. Executes every `api/drizzle/<migration>/migration.sql` in sorted order.
+1. Parses a known `NODE_ENV=test` config via `initTestConfig(overrides?)` and calls `initConfig()` + `initLogger()`.
+2. Clears the in-memory refresh grace store and resets the action catalog.
+3. Creates a fresh PGlite database and executes every `api/drizzle/<migration>/migration.sql` in sorted order.
+4. Queries `pg_tables` in `public` so `reset()` truncates every public table cleanly without relying on a single root FK cascade.
 5. Creates Drizzle with the real relations and injects it via `setDatabase()`.
 6. Returns helpers:
-   - `runtime.reset()` — clears auth stores and the email recorder, then runs `TRUNCATE TABLE users RESTART IDENTITY CASCADE`.
+   - `runtime.reset()` — restores default test config (`initTestConfig()`), clears auth stores, resets the action catalog, clears and rebinds the email recorder, and runs `TRUNCATE TABLE ... RESTART IDENTITY CASCADE` across all `public` tables.
    - `runtime.close()` — closes PGlite.
    - `runtime.emailSender` — records verification/reset emails instead of sending them.
+
+`test-runtime.ts` also exports lightweight shared seeders (`seedUser`, `seedOwner`) for authenticated user + workspace setup without repeating boilerplate across integration files.
 
 Typical lifecycle:
 
@@ -78,13 +80,15 @@ The rate-limit wrapper itself is covered by `api/tests/integration/app.test.ts`.
 | File                                   | Layer           | What it protects                                                                                                               |
 | -------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `tests/integration/app.test.ts`        | HTTP foundation | Health, request IDs, 404, malformed JSON, 500 envelope, payload limit, rate-limit wrapper                                      |
-| `tests/integration/auth.test.ts`       | HTTP auth       | Sign-up → verify → me → refresh → sign-out, password reset, cookies, Origin guard                                              |
+| `tests/integration/auth.test.ts`       | HTTP auth       | Sign-up, verify, resend, sign-in, `/auth/me`, refresh rotation, sign-out + cookie clearing, password reset, prod cookies, Origin guard |
 | `tests/integration/workspaces.test.ts` | HTTP workspaces | Auth requirement, validation, create/list/get, owner isolation, 10-workspace cap                                               |
-| `tests/unit/auth.service.test.ts`      | Auth services   | Sign-up edge cases, latest-code invalidation, attempt lockout, expiry, sign-in states, refresh grace, reset flow, email outage |
+| `tests/integration/agents.test.ts`     | HTTP agents     | Auth/owner isolation, validation, CRUD, pagination/search, hard-delete cascades, action & knowledge assignments, live availability |
+| `tests/unit/auth.service.test.ts`      | Auth services   | Service-only security/timing/outage edge cases: pre-hijack overwrite, expiry ordering, active-code lockout, refresh grace, token reuse, email outage |
 | `tests/unit/auth.crypto.test.ts`       | Crypto          | Argon2id, HMAC codes/secrets, refresh token parsing, JWT separation                                                            |
-| `tests/unit/errors.test.ts`            | Errors/config   | `AppError` hierarchy, normalizer, `COOKIE_SECURE` derivation                                                                   |
-| `tests/unit/email-sender.test.ts`      | Email adapter   | EmailJS payload, template selection, and error responses                                                                       |
-| `tests/unit/schema.test.ts`            | Database schema | Enums, tables, columns, nullability, indexes, foreign keys, relations                                                          |
+| `tests/unit/env.test.ts`               | Config          | `envSchema` `COOKIE_SECURE`, `TRUST_PROXY`, and `CORS_ORIGINS` normalization and guards                                        |
+| `tests/unit/errors.test.ts`            | Errors/guards   | Error normalizer (`AppError`, Zod, body-parser, JWT, PG SQLSTATE, 500 fallback) and `getAuthUser`/`getValidated` guards        |
+| `tests/unit/email-sender.test.ts`      | Email adapter   | EmailJS method/timeout/payload, template selection, and non-2xx rejection                                                      |
+| `tests/unit/schema.test.ts`            | Database schema | Exported table/enum inventory and Drizzle Relations v2 collision check                                                         |
 
 The former `workspaces.service.test.ts` was removed because it duplicated the HTTP integration coverage for list/create/isolation/cap. Service-specific edge cases that cannot be observed over HTTP remain in `auth.service.test.ts`.
 
@@ -146,20 +150,43 @@ These need staging or manual verification:
 
 See [Frontend integration and local development](frontend-integration.md) for the browser/cookie staging checklist.
 
+## Principles for readable, maintainable tests
+
+Tests are living documentation reviewed on every PR. Optimize for a reviewer being able to scan a test file in 30 seconds and know what contracts are guaranteed.
+
+1. **One behavior per `it(...)` with clear AAA flow:** Group by endpoint or workflow with shallow `describe` blocks (max 2 levels) and visually separate Arrange → Act → Assert. Avoid 100+ line "kitchen-sink" tests where an early failure hides later checks and state accumulates across unrelated scenarios.
+2. **DAMP, not DRY (local fixture builders over walls of boilerplate):** Keep each test self-contained and explicit about the fields that matter to *that* scenario. Extract tiny default-filled builders (`seedOwner` in `test-runtime.ts`, or local `seedKnowledgeSource` / `signUpAndVerify` helpers) so 60 lines of inline DB setup never bury the assertion, while avoiding opaque cross-file test frameworks.
+3. **Diagnostic assertions on matrices (`it.each` or labeled loop messages):** Use labeled `it.each(...)` when independent cases warrant separate runs (e.g., distinct validation boundaries), or pass a descriptive label as the second argument to `expect(res.status, label)` when checking a route security matrix against one seeded workspace so failures pinpoint the exact case without redundant DB resets.
+4. **Never test external libraries or framework internals:** Do not test that Zod enforces `.min()`/`.max()`/`.strictObject()` on every field, that Drizzle retains column metadata you just declared, or that Express/Argon2/Helmet work internally. Test *our* custom refinements/transforms, boundary wiring (one representative `422` per feature), security invariants, and domain behavior.
+5. **Avoid duplicating HTTP coverage in service tests:** Verify HTTP-observable flows once through Supertest in `tests/integration/`; reserve `tests/unit/*.service.test.ts` for edge cases that are impractical to trigger over HTTP (fake-timer expiry ordering, lockout counts, refresh grace windows, upstream outages).
+6. **Truthful, deterministic assertions:**
+   - Every test title must match what is actually executed (do not claim "or network failure" if only `503` is tested, and do not test lockout only after a code has already expired).
+   - Never write conditional/random expectations (for example, `.toBe(code === '000000')`—compute a guaranteed-wrong value instead).
+   - Never write no-op time checks (`updatedAt >= createdAt` without distinct timestamps—seed an earlier timestamp or advance a fake clock and assert `>`).
+   - Assert setup calls (`expect(signUpRes.status).toBe(202)`) and assert `error.details` (`field` / `code`) on validation tests so silent setup bugs or wrong-field rejections cannot hide.
+7. **Strict isolation and zero mock leaks:**
+   - Rely on `restoreMocks: true` and `unstubGlobals: true` in `api/vitest.config.ts` plus `await runtime.reset()` in `beforeEach`.
+   - Use `vi.spyOn(...).mockRejectedValueOnce(...)` instead of mutating object properties manually with `try/finally`.
+   - When tests assign per-test `mockImplementation(...)` on standalone `vi.fn()` mocks, reset them with `vi.resetAllMocks()` (not `vi.clearAllMocks()`, which leaves implementations behind).
+   - Always restore fake timers in `afterEach`.
+8. **File placement & MVP prioritization (Testing Trophy):** Place tests where reviewers expect them (`env.test.ts` for config, `errors.test.ts` for error normalization). Lean on TypeScript + ESLint + PGlite HTTP integration tests for highest confidence; do not chase coverage percentages, add boilerplate tests for trivial getters, or write fake multi-connection lock-race tests against single-connection PGlite.
+
 ## Adding a test
 
 - **HTTP contract** → add to `tests/integration/*.test.ts` with Supertest.
 - **Service edge case not visible over HTTP** → add to `tests/unit/*.service.test.ts`.
-- **Pure function** → add to the relevant unit file.
-- Use `runtime.reset()` between tests.
+- **Pure function, config, or adapter** → add to the matching `tests/unit/<concern>.test.ts` file.
+- Use `runtime.reset()` in `beforeEach` and `seedUser`/`seedOwner` from `test-runtime.ts` when seeding authenticated owners.
 - Mock only external boundaries with `vi.mock`; never add `NODE_ENV === 'test'` branches to `api/src`.
-- Use fake timers for TTL/grace behavior and always restore them.
 - Assert the stable error envelope `{ error: { code, details? } }`, not internal messages.
 
 ## Review checklist
 
-- [ ] A failing behavior has a test that fails before the fix.
-- [ ] The test uses real SQL and migrations unless it is a pure unit test.
-- [ ] External boundaries are mocked at the module edge, not replaced with fake repositories.
-- [ ] Timers and mocks are restored between tests.
-- [ ] The test asserts behavior, not private implementation details.
+- [ ] A failing behavior has a test that fails before the fix, and the test title truthfully matches what is asserted.
+- [ ] Tests cover our own domain rules, custom refinements, and boundaries—not third-party library internals (every Zod bound, Drizzle column mirrors) or flows already covered at the HTTP layer.
+- [ ] Each `it(...)` verifies one clear behavior with clean AAA structure; matrices use labeled `it.each(...)` or labeled `expect(actual, label)` messages.
+- [ ] Setup uses small default-filled builders rather than walls of inline boilerplate, and setup HTTP calls assert their status.
+- [ ] Assertions are deterministic and non-vacuous (no random conditionals, no `>=` timestamp no-ops, `error.details` checked where relevant).
+- [ ] The test uses real SQL and migrations unless it is a pure unit/adapter test, with external boundaries mocked at the module edge (no fake repositories).
+- [ ] Mocks, globals, config overrides, and fake timers cannot leak between tests (`runtime.reset()`, `vi.resetAllMocks()` for per-test `vi.fn()` implementations, `vi.spyOn` over property mutation).
+- [ ] The test asserts observable behavior, not private implementation details.

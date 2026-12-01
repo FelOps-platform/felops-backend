@@ -67,26 +67,39 @@ status codes, and error details. Follow them rather than copying them.
 
 ### Readability, Simplicity & Maintainability
 
-- **Simplicity, YAGNI & zero dead code**: Favor the simplest, flattest readable code that satisfies
-  the current PR's contract. Never add speculative abstractions, unused parameters for hypothetical
-  future providers/callers, pass-through wrappers, unused exports, or premature hooks/seams ahead
-  of a real caller. Actively review and trim unnecessary indirection before committing.
+- **Simplicity, YAGNI, AHA & zero dead code**: Favor the simplest, flattest readable code that satisfies
+  the current PR's contract. Avoid Hasty Abstractions (AHA)—prefer small local duplication over a
+  premature or leaky helper until a second real caller proves the shared shape. Never add speculative
+  abstractions, unused parameters for hypothetical future providers/callers, pass-through wrappers,
+  unused exports, or premature hooks/seams ahead of a real caller. Actively review and trim
+  unnecessary indirection before committing.
+- **Deep modules & low cognitive load**: Design modules with narrow, intent-revealing interfaces that
+  hide internal complexity downward so callers stay simple. Avoid shallow pass-through wrappers and
+  micro-file fragmentation (3–5 line files that only add file-hopping) where adjacent layers share
+  the same abstraction without adding value.
 - **Promote shared contracts centrally**: When an error shape, contract union, or utility repeats
   across modules, promote it into its owning shared module (`api/src/errors/`,
   `api/src/middleware/`, `api/src/shared/`) with strong types—and reuse it in OpenAPI generation—
   instead of repeating raw constructors or module-local wrapper helpers.
-- **Parse at boundaries & fail fast on invariants**: Parse and normalize untrusted input once at
-  every boundary (HTTP, webhooks, env, upstream responses) into narrow types and discriminated
-  unions rather than passing loose optional bags downstream. Separate operational `AppError`
-  failures from programmer/invariant violations—throw loudly on impossible states instead of
-  silently defaulting, and never expose internal env var names or config errors as client-facing
-  `AppError` messages.
-- **Refactor boundaries, not just file layout**: When splitting a module or extracting a variant or
-  helper, redesign the seam instead of mechanically moving code across files—pass already-narrowed,
-  non-optional inputs across the boundary rather than letting the extracted module re-read ambient
-  config or repeat defensive checks. If defensive `if (!x)` guards appear for a value guaranteed in
-  that state, tighten the upstream type (such as a discriminated union) instead of keeping
-  redundant runtime checks downstream, and trim any single-use wrapper left behind by the split.
+- **Parse at boundaries, ban unsafe casts & make illegal states unrepresentable**: Parse and normalize
+  untrusted input once at every boundary (HTTP, webhooks, env, upstream responses) with Zod into
+  narrow types and discriminated unions rather than passing loose optional bags downstream. Prefer
+  `readonly` / `as const` data, avoid `any` and forced `as` casts, and design types so invalid states
+  cannot be represented. Separate operational `AppError` failures from programmer/invariant
+  violations—throw loudly on impossible states instead of silently defaulting, and never expose
+  internal env var names or config errors as client-facing `AppError` messages.
+- **Separate pure logic from side effects & prefer immutability**: Keep mapping, formatting, policy
+  derivation, and domain calculations in pure, side-effect-free functions so they are easy to read
+  and unit-test without DB or HTTP setup; keep I/O (Drizzle queries, outbound HTTP, config reads) at
+  module edges. Do not mutate caller-owned inputs or shared objects in place—return new values.
+- **Error-cause & observability hygiene**: Throw typed `AppError` subclasses for operational failures
+  and attach `{ cause: err }` whenever wrapping lower-level exceptions so root causes survive
+  debugging. Never swallow errors with a bare `catch {}` unless an explicit comment explains why
+  failure is intentionally ignored. Log structured context (`reqId`, IDs, action) with zero PII,
+  tokens, or raw SQL.
+- **Delete dead code aggressively**: Remove unused exports, obsolete helpers, commented-out code, and
+  redundant tests immediately. Git history preserves removed code; keeping dead code in the tree
+  adds cognitive load and false search hits.
 - **Object params for multi-arg or same-type inputs**: Any function taking more than 3
   parameters—or 2+ adjacent parameters of the same primitive type (e.g., `workspaceId`, `agentId`)—
   must accept a single typed object parameter (`{ workspaceId, agentId }`) to prevent silent
@@ -96,11 +109,11 @@ status codes, and error details. Follow them rather than copying them.
   - `getX(...)` returns `X` or throws `NotFoundError` (never returns `null`).
   - `assertX(...)` returns `void` or throws a domain `AppError`.
   - Prefix booleans with `is`, `has`, `can`, or `should`.
-- **Flat control flow & cohesive modules**: Prefer early returns and guard clauses (max 2–3 nesting
-  levels). Split functions that mix orchestration with low-level mapping or exceed ~50 lines, and
-  split multi-workflow services (> ~250 lines) into `modules/<feature>/services/<workflow>.service.ts`.
-  Reuse existing `middleware/`, `errors/`, and module helpers rather than copying logic; avoid
-  3–5 line micro-files that only add file-hopping.
+- **Flat control flow, single level of abstraction & cohesive modules**: Prefer early returns and
+  guard clauses (max 2–3 nesting levels) so the happy path reads linearly at one level of abstraction.
+  Split functions that mix orchestration with low-level mapping or exceed ~50 lines (roughly one screen),
+  and split multi-workflow services (> ~250 lines) into `modules/<feature>/services/<workflow>.service.ts`.
+  Reuse existing `middleware/`, `errors/`, and module helpers rather than copying logic.
 - **Pure adapters & isolated variants**: Place internal platform clients (`infisical`, transactional
   `email`, storage, AI Service) under `api/src/infra/`; reserve `modules/integrations/` strictly for
   customer-connected integrations. Keep transport/SDK adapters pure—when an adapter must support
@@ -124,18 +137,48 @@ status codes, and error details. Follow them rather than copying them.
   Inspect PostgreSQL SQLSTATE codes via `extractPgCode` and `PG_ERROR_CODES` in
   `src/errors/error-normalizer.ts`. Always cap in-memory `Map` stores with a max-entry limit and
   expiry pruning.
-- **No test-conditioned code or fake repositories**: Never branch on `NODE_ENV === 'test'`, define
-  `TEST_*` constants, or add test-only bypass flags in `api/src/` (bootstrap/test reset seams such
-  as `initConfig`, `setDatabase`, and `clearAuthStores` are allowed). Never execute network/DB I/O
-  at module import time, and never write `InMemory*Repository` fakes—test observable behavior, error
-  envelopes, tenancy, concurrency, and failure paths against real PostgreSQL via
-  `api/tests/helpers/test-runtime.ts` (`PGlite`), grouping closely related assertions cleanly
-  instead of writing noisy single-assertion boilerplate.
+- **Readable, isolated behavior tests (no test-conditioned code or fake repositories)**: Never branch
+  on `NODE_ENV === 'test'`, define `TEST_*` constants, or add test-only bypass flags in `api/src/`
+  (bootstrap/test reset seams such as `initConfig`, `setDatabase`, and `clearAuthStores` are allowed).
+  Never execute network/DB I/O at module import time, and never write `InMemory*Repository` fakes—test
+  observable behavior, error envelopes, tenancy, and failure paths against real PostgreSQL via
+  `api/tests/helpers/test-runtime.ts` (`PGlite`). Write focused, scannable AAA/DAMP tests rather than
+  100+ line kitchen-sink tests or noisy single-assertion boilerplate; follow the full testing rules
+  in [Backend testing strategy](../development/testing.md).
 - **Top-down file order, typed boundaries, & why-only comments**: Order files as imports →
   types/schemas → exported public functions → private helpers. Read validated input and auth context
   through `getValidated(res)` and `getAuthUser(res)`. Declare explicit return types on exported
   service, repository, and shared functions. Reserve comments for non-obvious invariants, security
   assumptions, workarounds, or ADR references—never comment what code literally does.
+
+### Refactoring & Code-Evolution Principles
+
+- **Separate hats (behavior-preserving refactoring vs. feature/bug work)**: Never mix structural
+  refactoring with behavior changes or new features in the same step or commit. While refactoring,
+  keep external contracts, HTTP envelopes, status codes, database effects, and observable behavior
+  identical.
+- **Small, verified micro-steps behind a green test net**: Make one small structural transformation
+  at a time (rename, extract helper, flatten nesting, tighten type, inline shallow wrapper) and
+  re-run tests, typecheck, and lint after each step so any accidental regression is isolated
+  immediately.
+- **Rule of Three & scoped opportunistic cleanup**: Follow AHA (Avoid Hasty Abstractions)—wait until
+  a third real caller or genuine maintenance pain proves a shared abstraction before extracting one.
+  Leave files you already touch slightly cleaner (Boy-Scout Rule), but never expand a feature PR into
+  an unrelated repo-wide cleanup.
+- **Refactor boundaries, not just file layout**: When splitting a module or extracting a variant or
+  helper, redesign the seam instead of mechanically moving code across files—pass already-narrowed,
+  non-optional inputs across the boundary rather than letting the extracted module re-read ambient
+  config or repeat defensive checks. If defensive `if (!x)` guards appear for a value guaranteed in
+  that state, tighten the upstream type (such as a discriminated union) instead of keeping redundant
+  runtime checks downstream, and trim any single-use wrapper left behind by the split.
+- **Target real code smells, not cosmetics**: Prioritize refactors that reduce cognitive load or
+  change amplification: *Long Functions* (> ~50 lines or mixing abstraction levels), *Duplicated
+  Logic* (3+ occurrences), *Long Parameter Lists / Data Clumps* (bundle into typed objects),
+  *Shallow / Pass-Through Wrappers* (inline or deepen), *Feature Envy* (move logic next to its data),
+  *Mysterious Names*, *Dead Code*, and *Leaky Boundaries* (SDK/library details escaping `infra/`).
+- **Trust third-party libraries at their boundary**: Keep external SDKs behind thin `infra/` adapters
+  so upgrades stay localized, and rely on mature libraries (Zod, Drizzle, Express, `jose`, `argon2`)
+  for their own internals rather than wrapping or re-testing library primitives.
 
 ### Quick Do / Don't (copy live blueprints)
 
@@ -145,12 +188,14 @@ Before creating a new module, read the live blueprints: `api/src/modules/workspa
 
 | Area | Do | Don't |
 | --- | --- | --- |
-| Simplicity & scope | Write flat, minimal code for the current PR; trim dead indirection before committing | Add unused exports, premature hooks/seams, or single-use wrappers/payload constants |
+| Simplicity & scope | Write flat, minimal, deep modules for the current PR; prefer AHA (Rule of Three); delete dead code immediately | Add unused exports, premature hooks/seams, shallow pass-through wrappers, or commented-out code |
+| Types, purity & errors | Parse once at boundaries into discriminated unions; keep pure logic separate from I/O; preserve error `cause` | Leak `any` or unsafe `as` casts, mutate caller inputs, swallow errors silently, or mix I/O into pure mappers |
+| Refactoring | Keep refactors strictly behavior-preserving in small verified steps; redesign seams and inline shallow wrappers | Mix structural refactors with behavior changes, move code without tightening seams, or expand PR scope into unrelated files |
 | Layers & wiring | Export plain routers, `(req, res)` handlers, services, and `findX(input, tx = getDb())` | Wrap layers in `createX(deps)` factories, thread `deps`, or write repository classes |
-| Shared contracts | Parse once at boundaries; promote recurring errors, unions, and helpers to `errors/`, `middleware/`, or `shared/` | Repeat raw `new AppError(status, ...)` calls, local wrappers, `res.locals` casts, or silent invariant defaults |
+| Shared contracts | Promote recurring errors, unions, and helpers to `errors/`, `middleware/`, or `shared/` | Repeat raw `new AppError(status, ...)` calls, local wrappers, `res.locals` casts, or silent invariant defaults |
 | Adapters & I/O | Keep transport adapters pure; isolate alternate modes/providers; set total timeouts & cancel unused streams | Mix mock/stub state into real adapters, leave timeouts unbounded, or follow untrusted redirects blindly |
 | Transactions | Return a discriminated outcome when a write must persist; keep hashing and I/O outside `transaction(...)` | Throw inside a transaction after a write that must commit, or hold locks across network/CPU work |
-| Tests | Test observable contracts, tenancy, races, and cleanup on PGlite (`createTestRuntime()`) | Build `InMemory*Repository` fakes, branch on `NODE_ENV === 'test'`, or write noisy boilerplate tests |
+| Tests | Write focused AAA/DAMP tests for our own rules and contracts on PGlite ([testing.md](../development/testing.md)) | Test external libraries (every Zod bound, Drizzle column mirrors), duplicate HTTP tests in service specs, or build fake repos |
 
 ## Data naming and types
 

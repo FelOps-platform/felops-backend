@@ -8,3 +8,5 @@ After a TDD cycle, look for:
 - **Feature envy** → Move logic to where data lives
 - **Primitive obsession** → Introduce value objects
 - **Existing code** the new code reveals as problematic
+
+For this repository's behavior-preserving refactoring discipline (separate hats, small verified steps, Rule of Three, seam-first splits, and code-smell checklist), see [`docs/standards/engineering-conventions.md`](../../../docs/standards/engineering-conventions.md#refactoring--code-evolution-principles).

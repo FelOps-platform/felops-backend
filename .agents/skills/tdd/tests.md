@@ -28,3 +28,5 @@ Avoid asserting which internal helper ran or how many times it ran.
     });
 
 Avoid bypassing the public interface to inspect internal storage. Prefer retrieving the result through the same public contract a caller uses.
+
+For this repository's Vitest + PGlite conventions (AAA/DAMP structure, local builders, labeled `it.each`, and isolation rules), see [`docs/development/testing.md`](../../../docs/development/testing.md).

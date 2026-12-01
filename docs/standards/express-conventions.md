@@ -239,8 +239,10 @@ export class AppError extends Error {
 | `ForbiddenError` | `403` | `FORBIDDEN` | Authenticated without required access |
 | `NotFoundError` | `404` | `NOT_FOUND` | Missing resource or non-member workspace |
 | `ConflictError` | `409` | `CONFLICT` | Duplicate or invalid state transition; pass a resource-specific code |
+| `PayloadTooLargeError` | `413` | `PAYLOAD_TOO_LARGE` | Request body or upload size limit exceeded |
 | `UnprocessableEntityError` | `422` | `VALIDATION_ERROR` | Semantically invalid input or unavailable action |
 | `TooManyRequestsError` | `429` | `RATE_LIMITED` | Route rate limit exceeded |
+| `ServiceUnavailableError` | `503` | `UPSTREAM_UNAVAILABLE` | Storage, AI Service, or email unavailable |
 
 Each subclass shares the uniform `(message, code, details, options)` parameter order, sets its status
 and default code, and passes overrides to `super`. The safe `message` is for server-side logs. The client envelope contains only `code` and optional

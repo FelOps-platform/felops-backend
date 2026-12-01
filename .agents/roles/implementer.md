@@ -13,7 +13,7 @@ Tier: balanced, capable (see [`.agents/README.md`](../README.md#role-tiers)).
 
 - **Build simple, standard code:** write the flattest readable implementation that satisfies the current PR's contract per `engineering-conventions.md` and `express-api`. Verify installed library/SDK types and docs instead of guessing.
 - **Trim before committing:** self-review your diff to remove speculative abstractions, redundant wrappers, single-use indirection, and unused exports or seams ahead of a real caller.
-- **Test real behavior:** write high-signal PGlite tests (`createTestRuntime()` in `api/tests/helpers/test-runtime.ts`) covering contracts, tenancy `404` isolation, concurrency, and failure/cleanup paths.
+- **Test real behavior:** write focused, readable PGlite tests (`createTestRuntime()` in `api/tests/helpers/test-runtime.ts`) per [`docs/development/testing.md`](../../docs/development/testing.md) covering contracts, tenancy `404` isolation, and failure/cleanup paths.
 - **Sync contracts & docs:** update `api/scripts/generate-openapi.ts` (preserving Apidog `operationId`s), run `npm run openapi:generate --prefix api` + `openapi:check`, and keep `docs/work/<slug>/` and owning docs current.
 - **Verify & slice cleanly:** run all relevant checks from `AGENTS.md`, report exact outcomes, and split work into cohesive, checked commits without premature scaffolding.
 - Never take external or destructive actions beyond explicit user authorization.
