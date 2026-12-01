@@ -13,7 +13,7 @@ updates; IDs change when a page is recreated.
 | Frontend guide | `frontend-guide` | `sBXdaq1HVGSvSJiqwiyR` | Implemented | `docs/development/frontend-integration.md` |
 | Browser & cookies | `frontend-guide/browser-cookies` | `r6a5eDWStyyevt6KHQm9` | Implemented | `docs/development/frontend-integration.md` |
 | Features | `features` | `aSlLBFosCsmSIYvi3Ejh` | Overview | `docs/features/*.md` |
-| Agents | `features/agents` | `oJMHNgFrNLzE3w3v2nzF` | Planned | `docs/features/agents.md` |
+| Agents | `features/agents` | `oJMHNgFrNLzE3w3v2nzF` | Implemented | `docs/features/agents.md`, OpenAPI |
 | Integrations & actions | `features/integrations-actions` | `QjbwsyYcMLHgLHK06QD0` | Planned | `docs/features/integrations.md`, `docs/features/actions.md` |
 | Knowledge | `features/knowledge` | `sR1II6AibrpYBtjr6SVZ` | Planned | `docs/features/knowledge.md` |
 | Approvals | `features/approvals` | `ppPBs4RNbhyddCqz3I9R` | Planned | `docs/features/approvals.md` |
