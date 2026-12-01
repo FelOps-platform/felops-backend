@@ -315,7 +315,6 @@ describe('ai-service knowledge-client', () => {
 
     afterEach(() => {
       vi.useRealTimers();
-      vi.restoreAllMocks();
       registerMockIngestionCompletionHandler(null);
       clearPendingMockIngestions();
     });

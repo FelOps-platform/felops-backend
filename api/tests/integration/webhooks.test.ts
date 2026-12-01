@@ -3,7 +3,7 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '@/app.js';
 import { getDb } from '@/config/db.js';
-import { getConfig, initConfig } from '@/config/env.js';
+import { getConfig } from '@/config/env.js';
 import { getLogger } from '@/config/logger.js';
 import { knowledgeSources } from '@/database/knowledge.js';
 import {
@@ -12,9 +12,7 @@ import {
   retryKnowledgeSourceIngestion,
 } from '@/infra/ai-service/knowledge-client.js';
 import { MOCK_INGESTION_DELAY_MS } from '@/infra/ai-service/knowledge-mock-client.js';
-import { createUser } from '@/modules/auth/auth.repository.js';
-import { insertWorkspace } from '@/modules/workspaces/workspaces.repository.js';
-import { createTestRuntime, initTestConfig } from '../helpers/test-runtime.js';
+import { createTestRuntime, initTestConfig, seedOwner } from '../helpers/test-runtime.js';
 import type { TestRuntime } from '../helpers/test-runtime.js';
 
 interface SeededSource {
@@ -22,21 +20,17 @@ interface SeededSource {
   workspaceId: number;
 }
 
-async function seedWorkspaceAndSource(input: {
+async function seedKnowledgeSource(input: {
   email: string;
   workspaceName: string;
   contentHash: string;
   status?: 'processing' | 'ready' | 'failed';
   errorMessage?: string | null;
 }): Promise<SeededSource> {
-  const user = await createUser({
+  const { user, workspace } = await seedOwner({
     name: 'Owner',
     email: input.email,
-    passwordHash: 'hash',
-  });
-  const workspace = await insertWorkspace({
-    ownerId: user.id,
-    name: input.workspaceName,
+    workspaceName: input.workspaceName,
   });
   const [source] = await getDb()
     .insert(knowledgeSources)
@@ -94,54 +88,38 @@ describe('AI Webhooks HTTP integration (POST /webhooks/ai)', () => {
 
   beforeEach(async () => {
     await runtime.reset();
-    initTestConfig();
   });
 
   afterEach(() => {
     vi.useRealTimers();
-    vi.restoreAllMocks();
   });
 
   it('rejects missing, malformed, and mismatched AI_IDENTITY_TOKEN bearer credentials with 401', async () => {
     const app = createApp();
     const validToken = getConfig().AI_IDENTITY_TOKEN;
+    const sameLengthMismatch = `${validToken.slice(0, -1)}${validToken.endsWith('x') ? 'y' : 'x'}`;
     const payload = buildIngestionWebhookBody({
       workspace_id: 1,
       data: { source_id: 1, status: 'ready' },
     });
 
-    const missing = await request(app).post('/webhooks/ai').send(payload);
-    expect(missing.status).toBe(401);
-    expect(missing.body).toEqual({ error: { code: 'UNAUTHENTICATED' } });
+    const cases: Array<[string, string | undefined]> = [
+      ['missing header', undefined],
+      ['wrong scheme', `Basic ${validToken}`],
+      ['empty bearer token', 'Bearer    '],
+      ['different-length token', 'Bearer short-wrong-token'],
+      ['same-length wrong token', `Bearer ${sameLengthMismatch}`],
+    ];
 
-    const wrongScheme = await request(app)
-      .post('/webhooks/ai')
-      .set('Authorization', `Basic ${validToken}`)
-      .send(payload);
-    expect(wrongScheme.status).toBe(401);
-    expect(wrongScheme.body).toEqual({ error: { code: 'UNAUTHENTICATED' } });
-
-    const emptyBearer = await request(app)
-      .post('/webhooks/ai')
-      .set('Authorization', 'Bearer    ')
-      .send(payload);
-    expect(emptyBearer.status).toBe(401);
-    expect(emptyBearer.body).toEqual({ error: { code: 'UNAUTHENTICATED' } });
-
-    const differentLength = await request(app)
-      .post('/webhooks/ai')
-      .set('Authorization', 'Bearer short-wrong-token')
-      .send(payload);
-    expect(differentLength.status).toBe(401);
-    expect(differentLength.body).toEqual({ error: { code: 'UNAUTHENTICATED' } });
-
-    const sameLengthMismatch = `${validToken.slice(0, -1)}${validToken.endsWith('x') ? 'y' : 'x'}`;
-    const wrongSameLength = await request(app)
-      .post('/webhooks/ai')
-      .set('Authorization', `Bearer ${sameLengthMismatch}`)
-      .send(payload);
-    expect(wrongSameLength.status).toBe(401);
-    expect(wrongSameLength.body).toEqual({ error: { code: 'UNAUTHENTICATED' } });
+    for (const [label, authHeader] of cases) {
+      const req = request(app).post('/webhooks/ai');
+      if (authHeader !== undefined) {
+        req.set('Authorization', authHeader);
+      }
+      const res = await req.send(payload);
+      expect(res.status, label).toBe(401);
+      expect(res.body, label).toEqual({ error: { code: 'UNAUTHENTICATED' } });
+    }
   });
 
   it('returns 400 MALFORMED_REQUEST on invalid JSON and 413 PAYLOAD_TOO_LARGE above 100kb', async () => {
@@ -220,7 +198,7 @@ describe('AI Webhooks HTTP integration (POST /webhooks/ai)', () => {
     const app = createApp();
     const token = getConfig().AI_IDENTITY_TOKEN;
 
-    const sourceA = await seedWorkspaceAndSource({
+    const sourceA = await seedKnowledgeSource({
       email: 'a@acm.com',
       workspaceName: 'Workspace A',
       contentHash: 'a'.repeat(64),
@@ -245,7 +223,7 @@ describe('AI Webhooks HTTP integration (POST /webhooks/ai)', () => {
     expect(readyRow?.status).toBe('ready');
     expect(readyRow?.errorMessage).toBeNull();
 
-    const sourceB = await seedWorkspaceAndSource({
+    const sourceB = await seedKnowledgeSource({
       email: 'b@acm.com',
       workspaceName: 'Workspace B',
       contentHash: 'b'.repeat(64),
@@ -275,14 +253,14 @@ describe('AI Webhooks HTTP integration (POST /webhooks/ai)', () => {
     const app = createApp();
     const token = getConfig().AI_IDENTITY_TOKEN;
 
-    const readySource = await seedWorkspaceAndSource({
+    const readySource = await seedKnowledgeSource({
       email: 'ready@acm.com',
       workspaceName: 'Ready WS',
       contentHash: 'c'.repeat(64),
       status: 'ready',
       errorMessage: null,
     });
-    const failedSource = await seedWorkspaceAndSource({
+    const failedSource = await seedKnowledgeSource({
       email: 'failed@acm.com',
       workspaceName: 'Failed WS',
       contentHash: 'd'.repeat(64),
@@ -324,13 +302,13 @@ describe('AI Webhooks HTTP integration (POST /webhooks/ai)', () => {
     const app = createApp();
     const token = getConfig().AI_IDENTITY_TOKEN;
 
-    const sourceA = await seedWorkspaceAndSource({
+    const sourceA = await seedKnowledgeSource({
       email: 'tenant-a@acm.com',
       workspaceName: 'Tenant A',
       contentHash: '1'.repeat(64),
       status: 'processing',
     });
-    const sourceB = await seedWorkspaceAndSource({
+    const sourceB = await seedKnowledgeSource({
       email: 'tenant-b@acm.com',
       workspaceName: 'Tenant B',
       contentHash: '2'.repeat(64),
@@ -369,7 +347,7 @@ describe('AI Webhooks HTTP integration (POST /webhooks/ai)', () => {
     const app = createApp();
     const token = getConfig().AI_IDENTITY_TOKEN;
 
-    const source = await seedWorkspaceAndSource({
+    const source = await seedKnowledgeSource({
       email: 'dedup@acm.com',
       workspaceName: 'Dedup WS',
       contentHash: '3'.repeat(64),
@@ -455,8 +433,7 @@ describe('AI Webhooks HTTP integration (POST /webhooks/ai)', () => {
   });
 
   it('wires AI_SERVICE_MODE=mock completion through createApp() to update DB status and cancel on purge', async () => {
-    initConfig({
-      ...getConfig(),
+    initTestConfig({
       AI_SERVICE_MODE: 'mock',
       AI_SERVICE_BASE_URL: undefined,
       BACKEND_IDENTITY_TOKEN: undefined,
@@ -464,14 +441,14 @@ describe('AI Webhooks HTTP integration (POST /webhooks/ai)', () => {
 
     createApp();
 
-    const source1 = await seedWorkspaceAndSource({
+    const source1 = await seedKnowledgeSource({
       email: 'mock-1@acm.com',
       workspaceName: 'Mock WS 1',
       contentHash: '4'.repeat(64),
       status: 'processing',
       errorMessage: 'old_error',
     });
-    const source2 = await seedWorkspaceAndSource({
+    const source2 = await seedKnowledgeSource({
       email: 'mock-2@acm.com',
       workspaceName: 'Mock WS 2',
       contentHash: '5'.repeat(64),
