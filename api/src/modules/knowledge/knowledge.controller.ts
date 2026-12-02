@@ -66,7 +66,7 @@ export async function createKnowledgeSourceHandler(req: Request, res: Response):
       name: body.name,
       description,
       file: {
-        buffer: uploadedFile.buffer,
+        filePath: uploadedFile.path,
         originalName: uploadedFile.originalname,
       },
       declaredType: body.type,

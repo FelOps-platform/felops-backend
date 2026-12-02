@@ -70,9 +70,9 @@ Deliver the 5 Workspace Knowledge endpoints, Cloudinary private raw storage, AI 
 
 ### Create (`POST /knowledge`)
 
-- **Content types:** Accept `application/json` for URLs and `multipart/form-data` for files or URLs. Apply `multer` conditionally on multipart requests only, capping memory uploads at 10 MB (`413`).
+- **Content types:** Accept `application/json` for URLs and `multipart/form-data` for files or URLs. Apply `multer` (`diskStorage` to `os.tmpdir()`) conditionally on multipart requests only, capping uploads at 10 MB (`413`).
 - **URL normalization:** Allow only `http`/`https`, lowercase the host, strip fragments, default ports, and `utm_*` params, sort remaining query params, and cap at 2048 chars. Hash with SHA-256 and pre-check duplicates before probing.
-- **URL reachability:** Validate DNS against private/internal ranges (`url_not_allowed`), then send a lightweight `GET` (`Range: bytes=0-0`, cancelling the body immediately) following up to 5 SSRF-checked manual redirects under one shared 5-second timeout (`url_unreachable`).
+- **URL reachability:** Validate DNS against private/internal ranges (`url_not_allowed`), then send a lightweight `GET` (`Range: bytes=0-0`, cancelling the body immediately) following up to 5 SSRF-checked manual redirects under one shared 10-second timeout (`url_unreachable`).
 - **File validation:** Reject empty files (`empty_file`), verify magic bytes / UTF-8 (`unsupported_file_type`), SHA-256 hash raw bytes, and pre-check duplicates before uploading to Cloudinary.
 - **Race & dispatch cleanup:**
   - On PG `23505` unique violation: best-effort delete any uploaded blob and return `409 DUPLICATE_SOURCE` with existing `sourceId`, `name`, and `availability` in `details`.
@@ -126,7 +126,7 @@ Implement one slice at a time (each independently green, zero premature scaffold
 ## 5. Risks, deploy order & rollback
 
 - **Risks & mitigations:**
-  - **SSRF & slow URLs:** Per-hop DNS checks (max 5 redirects) and one shared 5-second timeout.
+  - **SSRF & slow URLs:** Per-hop DNS checks (max 5 redirects) and one shared 10-second timeout.
   - **Orphaned blobs & duplicate races:** Pre-check deduplication plus compensating cleanup on PG `23505` and AI dispatch failure.
 - **Deploy order:**
   1. Populate Infisical secrets (`AI_SERVICE_MODE`, `AI_IDENTITY_TOKEN`, `CLOUDINARY_*`, plus `AI_SERVICE_BASE_URL`/`BACKEND_IDENTITY_TOKEN` if `http`) and confirm Cloudinary PDF/ZIP delivery is enabled.
