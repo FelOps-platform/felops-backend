@@ -1,5 +1,13 @@
+import { dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { stdin, stdout } from 'node:process';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+
+dotenv.config({
+  path: resolve(dirname(fileURLToPath(import.meta.url)), '../.env.smoke'),
+  quiet: true,
+});
 
 const REFRESH_COOKIE = 'felops_refresh_token';
 

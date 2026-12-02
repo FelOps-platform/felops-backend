@@ -96,6 +96,8 @@ The former `workspaces.service.test.ts` was removed because it duplicated the HT
 
 The automated suite is local and deterministic. Because offline PGlite tests mock external boundaries, any feature integrating live third-party services (EmailJS, Cloudinary, `felops-ai`, OAuth providers) should include a standalone `smoke:<feature>` script in `api/scripts/` to verify real Infisical secrets and live deployed wiring.
 
+To avoid retyping flags, copy `api/.env.smoke.example` to `api/.env.smoke` (gitignored) once and fill in `SMOKE_API_URL`, `SMOKE_ORIGIN`, `SMOKE_EMAIL`, `SMOKE_PASSWORD`, and optional `SMOKE_WORKSPACE_ID`. Both `smoke:auth` and `smoke:knowledge` load `api/.env.smoke` automatically and accept CLI flags as overrides.
+
 The API is currently deployed at `https://felops-backend.onrender.com/api/v1`. There is no deployed frontend yet, so `--origin` must be an origin already present in the deployed `CORS_ORIGINS` (or a local origin you added for frontend development).
 
 ```bash
@@ -142,10 +144,8 @@ It prints no tokens or cookies. Signup mode creates a real account; use a dedica
 Verifies live Cloudinary private raw uploads/deletion, SSRF rejection, public URL reachability, and AI Service dispatch/purge against a running server:
 
 ```bash
-npm run smoke:knowledge --prefix api -- \
-  --url https://felops-backend.onrender.com \
-  --email smoke@yourdomain.com \
-  --password 'YourSmokePassword123!'
+# Uses api/.env.smoke (defaults URL to http://localhost:3000)
+npm run smoke:knowledge --prefix api
 ```
 
 It creates temporary TXT, PDF, and URL sources, checks list/detail responses, and deletes all created smoke sources on exit.
