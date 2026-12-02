@@ -1,13 +1,14 @@
-import { dirname, resolve } from 'node:path';
-import { createInterface } from 'node:readline/promises';
-import { stdin, stdout } from 'node:process';
-import { fileURLToPath } from 'node:url';
-import dotenv from 'dotenv';
+import {
+  arg,
+  assert,
+  describe,
+  loadSmokeEnv,
+  normalizeApiBaseUrl,
+  readJson,
+  resolveInput,
+} from './smoke-shared.js';
 
-dotenv.config({
-  path: resolve(dirname(fileURLToPath(import.meta.url)), '../.env.smoke'),
-  quiet: true,
-});
+loadSmokeEnv();
 
 const REFRESH_COOKIE = 'felops_refresh_token';
 
@@ -25,23 +26,20 @@ interface AuthSession {
   user?: { id: number; email: string; isVerified: boolean };
 }
 
-function arg(name: string): string | undefined {
-  const index = process.argv.indexOf(`--${name}`);
-  return index >= 0 ? process.argv[index + 1] : undefined;
-}
-
 function usage(exitCode = 1): never {
   console.error(
     [
-      'Usage: npm run smoke:auth --prefix api -- --url <api-base-url> --origin <frontend-origin> --email <email> [options]',
+      'Usage: npm run smoke:auth --prefix api [-- --url <api-base-url> --origin <frontend-origin> --email <email>]',
       '',
-      'Options:',
+      'Reads api/.env.smoke automatically, prompts interactively in a terminal if missing,',
+      'or accepts CLI overrides:',
+      '  --url <api-base-url>   Default: SMOKE_API_URL or http://localhost:3000',
+      '  --origin <origin>      Default: SMOKE_ORIGIN or http://localhost:5173',
+      '  --email <email>        Default: SMOKE_EMAIL (or prompted)',
       '  --mode signup|signin   Default: signup. signin requires an already verified account.',
-      '  --password <value>     Default: SmokePassword123!',
+      '  --password <value>     Default: SMOKE_PASSWORD (or prompted, default SmokePassword123!)',
       '  --code <value>         Signup mode only. Skips the interactive code prompt.',
       '  --help                 Show this message.',
-      '',
-      'Environment fallbacks: SMOKE_API_URL, SMOKE_ORIGIN, SMOKE_EMAIL, SMOKE_PASSWORD, SMOKE_CODE',
     ].join('\n'),
   );
   process.exit(exitCode);
@@ -51,33 +49,30 @@ if (process.argv.includes('--help') || process.argv.includes('-h')) {
   usage(0);
 }
 
-function readOptions(): SmokeOptions {
-  const baseUrl = arg('url') ?? process.env.SMOKE_API_URL;
-  const origin = arg('origin') ?? process.env.SMOKE_ORIGIN;
-  const email = arg('email') ?? process.env.SMOKE_EMAIL;
+async function readOptions(): Promise<SmokeOptions> {
+  const rawUrl = arg('url') ?? process.env.SMOKE_API_URL ?? 'http://localhost:3000';
+  const origin = arg('origin') ?? process.env.SMOKE_ORIGIN ?? 'http://localhost:5173';
+  const email = await resolveInput({ flag: 'email', env: 'SMOKE_EMAIL', prompt: 'Email' });
+  const password = await resolveInput({
+    flag: 'password',
+    env: 'SMOKE_PASSWORD',
+    prompt: 'Password',
+    defaultValue: 'SmokePassword123!',
+  });
   const mode = (arg('mode') ?? 'signup') as SmokeOptions['mode'];
 
-  if (!baseUrl || !origin || !email) {
-    usage();
-  }
   if (mode !== 'signup' && mode !== 'signin') {
     usage();
   }
 
   return {
-    baseUrl: baseUrl.replace(/\/+$/, ''),
+    baseUrl: normalizeApiBaseUrl(rawUrl),
     origin,
     email,
-    password: arg('password') ?? process.env.SMOKE_PASSWORD ?? 'SmokePassword123!',
+    password,
     mode,
     code: arg('code') ?? process.env.SMOKE_CODE,
   };
-}
-
-function assert(condition: unknown, message: string): asserts condition {
-  if (!condition) {
-    throw new Error(message);
-  }
 }
 
 function responseCookies(response: Response): string[] {
@@ -111,21 +106,9 @@ function assertRefreshCookie(raw: string, isHttps: boolean): void {
   }
 }
 
-async function readJson<T>(response: Response): Promise<T> {
-  const text = await response.text();
-  if (!text) {
-    return {} as T;
-  }
-  return JSON.parse(text) as T;
-}
-
-function describe(response: Response, body: unknown): string {
-  return `status=${response.status} body=${JSON.stringify(body)}`;
-}
-
 async function main(): Promise<void> {
-  const options = readOptions();
-  const base = options.baseUrl.endsWith('/api/v1') ? options.baseUrl : `${options.baseUrl}/api/v1`;
+  const options = await readOptions();
+  const base = options.baseUrl;
 
   let refreshCookie: RefreshCookie | null = null;
   const isHttps = base.startsWith('https://');
@@ -215,12 +198,11 @@ async function main(): Promise<void> {
 
     let code = options.code;
     if (!code) {
-      const rl = createInterface({ input: stdin, output: stdout });
-      try {
-        code = (await rl.question('Enter the verification code from the email: ')).trim();
-      } finally {
-        rl.close();
-      }
+      code = await resolveInput({
+        flag: 'code',
+        env: 'SMOKE_CODE',
+        prompt: 'Enter the verification code from the email',
+      });
     }
     if (!code || !/^\d{6}$/.test(code)) {
       throw new Error('Verification code must be 6 digits');
