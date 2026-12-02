@@ -2,7 +2,7 @@
 
 Workspace Knowledge is the only source library for agents.
 
-> **Status:** Planned design. No API behavior is implemented unless source code proves otherwise.
+> **Status:** Implemented (`GET/POST /api/v1/workspaces/:workspaceId/knowledge`, `GET/DELETE /api/v1/workspaces/:workspaceId/knowledge/:sourceId`, `POST /api/v1/workspaces/:workspaceId/knowledge/:sourceId/retry`, and `POST /webhooks/ai` `ingestion.status`).
 
 Agent source assignments are configured in [Agents](agents.md).
 
