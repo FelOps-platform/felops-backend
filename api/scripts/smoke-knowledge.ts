@@ -16,6 +16,7 @@ interface SmokeOptions {
   password: string;
   workspaceId?: number;
   publicUrl: string;
+  waitReadySeconds: number;
 }
 
 interface ApiEnvelope<T> {
@@ -41,12 +42,13 @@ function usage(exitCode = 1): never {
       '',
       'Reads api/.env.smoke automatically, prompts interactively in a terminal if missing,',
       'or accepts CLI overrides:',
-      '  --url <api-base-url>     Default: SMOKE_API_URL or http://localhost:3000',
-      '  --email <email>          Default: SMOKE_EMAIL (or prompted)',
-      '  --password <value>       Default: SMOKE_PASSWORD (or prompted, default SmokePassword123!)',
-      '  --workspace-id <id>      Optional. Uses first owned workspace or creates one.',
-      '  --public-url <url>       Default: https://example.com',
-      '  --help                   Show this message.',
+      '  --url <api-base-url>       Default: SMOKE_API_URL or http://localhost:3000',
+      '  --email <email>            Default: SMOKE_EMAIL (or prompted)',
+      '  --password <value>         Default: SMOKE_PASSWORD (or prompted, default SmokePassword123!)',
+      '  --workspace-id <id>        Optional. Uses first owned workspace or creates one.',
+      '  --public-url <url>         Default: https://example.com',
+      '  --wait-ready-seconds <n>   Poll up to N seconds for ready/failed (default: 5).',
+      '  --help                     Show this message.',
     ].join('\n'),
   );
   process.exit(exitCode);
@@ -75,12 +77,19 @@ async function readOptions(): Promise<SmokeOptions> {
     }
   }
 
+  const rawWait = arg('wait-ready-seconds');
+  const waitReadySeconds = rawWait ? Number(rawWait) : 5;
+  if (!Number.isFinite(waitReadySeconds) || waitReadySeconds < 0) {
+    throw new Error(`Invalid wait-ready-seconds: ${rawWait}`);
+  }
+
   return {
     apiBase: normalizeApiBaseUrl(rawUrl),
     email,
     password,
     workspaceId,
     publicUrl: arg('public-url') ?? 'https://example.com',
+    waitReadySeconds,
   };
 }
 
@@ -121,23 +130,32 @@ async function resolveWorkspaceId(
   return createBody.data.id;
 }
 
+function buildFileForm(input: {
+  name: string;
+  fileName: string;
+  mimeType: string;
+  content: Uint8Array | string;
+}): FormData {
+  const form = new FormData();
+  form.set('name', input.name);
+  const blobPart = typeof input.content === 'string' ? input.content : Buffer.from(input.content);
+  form.set('file', new Blob([blobPart], { type: input.mimeType }), input.fileName);
+  return form;
+}
+
 async function uploadFileSource(input: {
   knowledgeBaseUrl: string;
   authHeaders: Record<string, string>;
   name: string;
   fileName: string;
   mimeType: string;
-  content: string;
-  expectedType: 'txt' | 'pdf';
+  content: Uint8Array | string;
+  expectedType: 'txt' | 'pdf' | 'docx';
 }): Promise<number> {
-  const form = new FormData();
-  form.set('name', input.name);
-  form.set('file', new Blob([input.content], { type: input.mimeType }), input.fileName);
-
   const res = await fetch(input.knowledgeBaseUrl, {
     method: 'POST',
     headers: input.authHeaders,
-    body: form,
+    body: buildFileForm(input),
   });
   const body = await readJson<ApiEnvelope<KnowledgeSummaryDto>>(res);
   assert(
@@ -147,12 +165,42 @@ async function uploadFileSource(input: {
   return body.data.id;
 }
 
+async function pollSourceStatus(input: {
+  knowledgeUrl: string;
+  sourceId: number;
+  authHeaders: Record<string, string>;
+  waitSeconds: number;
+}): Promise<KnowledgeDetailDto> {
+  const deadline = Date.now() + input.waitSeconds * 1000;
+  let latest: KnowledgeDetailDto | undefined;
+
+  while (true) {
+    const res = await fetch(`${input.knowledgeUrl}/${input.sourceId}`, {
+      headers: input.authHeaders,
+    });
+    const body = await readJson<ApiEnvelope<KnowledgeDetailDto>>(res);
+    assert(res.status === 200, `detail failed: ${describe(res, body)}`);
+    latest = body.data;
+
+    if (latest.availability === 'failed') {
+      throw new Error(
+        `Source ${input.sourceId} failed ingestion: ${latest.errorMessage ?? 'unknown error'}`,
+      );
+    }
+    if (latest.availability === 'ready' || Date.now() >= deadline) {
+      return latest;
+    }
+
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 500));
+  }
+}
+
 async function main(): Promise<void> {
   const options = await readOptions();
   const runTag = Date.now();
   const createdIds: number[] = [];
 
-  console.log(`1/7 Signing in as ${options.email} against ${options.apiBase}`);
+  console.log(`1/9 Signing in as ${options.email} against ${options.apiBase}`);
   const token = await signIn(options);
   const authHeaders = { Authorization: `Bearer ${token}` };
 
@@ -161,7 +209,7 @@ async function main(): Promise<void> {
   console.log(`    Using workspaceId=${workspaceId}`);
 
   try {
-    console.log('2/7 Checking SSRF rejection for private IP URL');
+    console.log('2/9 Checking SSRF rejection for private IP URL');
     const ssrfRes = await fetch(knowledgeUrl, {
       method: 'POST',
       headers: { ...authHeaders, 'Content-Type': 'application/json' },
@@ -173,19 +221,37 @@ async function main(): Promise<void> {
       `expected 422 url_not_allowed, got ${describe(ssrfRes, ssrfBody)}`,
     );
 
-    console.log('3/7 Uploading TXT file (diskStorage + streaming + Cloudinary + AI dispatch)');
+    console.log('3/9 Uploading TXT file (diskStorage + streaming + Cloudinary + AI dispatch)');
+    const txtContent = `FelOps smoke test ${runTag}\n`;
     const txtId = await uploadFileSource({
       knowledgeBaseUrl: knowledgeUrl,
       authHeaders,
       name: `Smoke TXT ${runTag}`,
       fileName: `smoke-${runTag}.txt`,
       mimeType: 'text/plain',
-      content: `FelOps smoke test ${runTag}\n`,
+      content: txtContent,
       expectedType: 'txt',
     });
     createdIds.push(txtId);
 
-    console.log('4/7 Uploading PDF file (Cloudinary raw PDF delivery)');
+    console.log('4/9 Checking duplicate file rejection (409 DUPLICATE_SOURCE)');
+    const dupRes = await fetch(knowledgeUrl, {
+      method: 'POST',
+      headers: authHeaders,
+      body: buildFileForm({
+        name: `Smoke TXT Dup ${runTag}`,
+        fileName: `smoke-${runTag}-dup.txt`,
+        mimeType: 'text/plain',
+        content: txtContent,
+      }),
+    });
+    const dupBody = await readJson<{ error?: { code?: string } }>(dupRes);
+    assert(
+      dupRes.status === 409 && dupBody.error?.code === 'DUPLICATE_SOURCE',
+      `expected 409 DUPLICATE_SOURCE, got ${describe(dupRes, dupBody)}`,
+    );
+
+    console.log('5/9 Uploading PDF file (Cloudinary raw PDF delivery)');
     const pdfId = await uploadFileSource({
       knowledgeBaseUrl: knowledgeUrl,
       authHeaders,
@@ -197,7 +263,23 @@ async function main(): Promise<void> {
     });
     createdIds.push(pdfId);
 
-    console.log('5/7 Creating public URL source');
+    console.log('6/9 Uploading DOCX file (Cloudinary raw ZIP/DOCX delivery)');
+    const docxBytes = Buffer.concat([
+      Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+      Buffer.from(`[Content_Types].xml word/document.xml smoke-${runTag}`),
+    ]);
+    const docxId = await uploadFileSource({
+      knowledgeBaseUrl: knowledgeUrl,
+      authHeaders,
+      name: `Smoke DOCX ${runTag}`,
+      fileName: `smoke-${runTag}.docx`,
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      content: docxBytes,
+      expectedType: 'docx',
+    });
+    createdIds.push(docxId);
+
+    console.log('7/9 Creating public URL source');
     const targetUrl = new URL(options.publicUrl);
     targetUrl.searchParams.set('smoke', String(runTag));
     const urlRes = await fetch(knowledgeUrl, {
@@ -212,23 +294,26 @@ async function main(): Promise<void> {
     );
     createdIds.push(urlBody.data.id);
 
-    console.log('6/7 Verifying list & detail endpoints');
+    console.log('8/9 Verifying list, detail, and ingestion status polling');
     const listRes = await fetch(`${knowledgeUrl}?search=${encodeURIComponent(String(runTag))}`, {
       headers: authHeaders,
     });
     const listBody = await readJson<ApiEnvelope<KnowledgeSummaryDto[]>>(listRes);
     assert(
-      listRes.status === 200 && listBody.data.length === 3,
+      listRes.status === 200 && listBody.data.length === 4,
       `list failed: ${describe(listRes, listBody)}`,
     );
 
-    const detailRes = await fetch(`${knowledgeUrl}/${txtId}`, { headers: authHeaders });
-    const detailBody = await readJson<ApiEnvelope<KnowledgeDetailDto>>(detailRes);
-    assert(detailRes.status === 200, `detail failed: ${describe(detailRes, detailBody)}`);
-    console.log(`    TXT availability=${detailBody.data.availability}`);
+    const detail = await pollSourceStatus({
+      knowledgeUrl,
+      sourceId: txtId,
+      authHeaders,
+      waitSeconds: options.waitReadySeconds,
+    });
+    console.log(`    TXT final availability=${detail.availability}`);
   } finally {
     if (createdIds.length > 0) {
-      console.log(`7/7 Cleaning up ${createdIds.length} smoke sources`);
+      console.log(`9/9 Cleaning up ${createdIds.length} smoke sources`);
       for (const sourceId of createdIds) {
         const delRes = await fetch(`${knowledgeUrl}/${sourceId}`, {
           method: 'DELETE',

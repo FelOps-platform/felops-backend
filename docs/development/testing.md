@@ -141,14 +141,14 @@ It prints no tokens or cookies. Signup mode creates a real account; use a dedica
 
 ### Knowledge (`smoke:knowledge`)
 
-Verifies live Cloudinary private raw uploads/deletion, SSRF rejection, public URL reachability, and AI Service dispatch/purge against a running server:
+Verifies live Cloudinary private raw uploads/deletion (TXT, PDF, DOCX), duplicate rejection (`409`), SSRF rejection (`422`), public URL reachability, AI Service dispatch/purge, and ingestion status polling against a running server:
 
 ```bash
 # Uses api/.env.smoke (defaults URL to http://localhost:3000)
 npm run smoke:knowledge --prefix api
 ```
 
-It creates temporary TXT, PDF, and URL sources, checks list/detail responses, and deletes all created smoke sources on exit.
+It creates temporary TXT, PDF, DOCX, and URL sources, checks list/detail/polling responses, and deletes all created smoke sources on exit.
 
 ## What is not covered here
 
