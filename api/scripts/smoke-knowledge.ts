@@ -1,3 +1,12 @@
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+
+dotenv.config({
+  path: resolve(dirname(fileURLToPath(import.meta.url)), '../.env.smoke'),
+  quiet: true,
+});
+
 interface SmokeOptions {
   baseUrl: string;
   email: string;
@@ -39,15 +48,15 @@ function arg(name: string): string | undefined {
 function usage(exitCode = 1): never {
   console.error(
     [
-      'Usage: npm run smoke:knowledge --prefix api -- --url <api-base-url> --email <email> [options]',
+      'Usage: npm run smoke:knowledge --prefix api [-- --url <api-base-url> --email <email>]',
       '',
-      'Options:',
-      '  --password <value>       Default: SmokePassword123!',
+      'Configure once in api/.env.smoke (copy from api/.env.smoke.example), or pass options:',
+      '  --url <api-base-url>     Default: SMOKE_API_URL or http://localhost:3000',
+      '  --email <email>          Required (or set SMOKE_EMAIL in api/.env.smoke)',
+      '  --password <value>       Default: SMOKE_PASSWORD or SmokePassword123!',
       '  --workspace-id <id>      Optional. Uses first owned workspace or creates one if omitted.',
       '  --public-url <url>       Default: https://example.com',
       '  --help                   Show this message.',
-      '',
-      'Environment fallbacks: SMOKE_API_URL, SMOKE_EMAIL, SMOKE_PASSWORD, SMOKE_WORKSPACE_ID',
     ].join('\n'),
   );
   process.exit(exitCode);
@@ -58,11 +67,11 @@ if (process.argv.includes('--help') || process.argv.includes('-h')) {
 }
 
 function readOptions(): SmokeOptions {
-  const baseUrl = arg('url') ?? process.env.SMOKE_API_URL;
+  const baseUrl = arg('url') ?? process.env.SMOKE_API_URL ?? 'http://localhost:3000';
   const email = arg('email') ?? process.env.SMOKE_EMAIL;
   const rawWorkspaceId = arg('workspace-id') ?? process.env.SMOKE_WORKSPACE_ID;
 
-  if (!baseUrl || !email) {
+  if (!email) {
     usage();
   }
 
