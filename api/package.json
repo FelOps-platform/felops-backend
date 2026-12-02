@@ -21,6 +21,7 @@
     "openapi:generate": "tsx scripts/generate-openapi.ts",
     "openapi:check": "tsx scripts/generate-openapi.ts --check",
     "smoke:auth": "tsx scripts/smoke-auth.ts",
+    "smoke:knowledge": "tsx scripts/smoke-knowledge.ts",
     "prepare": "husky"
   },
   "keywords": [],
