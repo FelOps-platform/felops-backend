@@ -1,0 +1,208 @@
+import { lookup } from 'node:dns/promises';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { UnprocessableEntityError } from '@/errors/app-error.js';
+import { validateAndHashKnowledgeFile } from '@/modules/knowledge/knowledge-file.validator.js';
+import {
+  assertUrlReachable,
+  isBlockedIpAddress,
+  normalizeAndHashUrl,
+} from '@/modules/knowledge/knowledge-url.validator.js';
+
+vi.mock('node:dns/promises', () => ({
+  lookup: vi.fn(),
+}));
+
+describe('knowledge-url.validator', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.mocked(lookup).mockReset();
+  });
+
+  it('normalizes scheme/host casing, default ports, fragments, utm_* params, and query order to the same hash', () => {
+    const a = normalizeAndHashUrl(
+      'HTTPS://Example.COM:443/docs?b=2&utm_source=google&a=1&UTM_CAMPAIGN=fall#section',
+    );
+    const b = normalizeAndHashUrl('https://example.com/docs?a=1&b=2');
+
+    expect(a.normalizedUrl).toBe('https://example.com/docs?a=1&b=2');
+    expect(a.contentHash).toBe(b.contentHash);
+  });
+
+  it('rejects non-http(s) schemes, embedded credentials, and URLs exceeding 2048 chars', () => {
+    expect(() => normalizeAndHashUrl('ftp://example.com/file.txt')).toThrow(
+      UnprocessableEntityError,
+    );
+    expect(() => normalizeAndHashUrl('javascript:alert(1)')).toThrow(UnprocessableEntityError);
+    expect(() => normalizeAndHashUrl('https://user:pass@example.com/')).toThrow(
+      UnprocessableEntityError,
+    );
+
+    const longUrl = `https://example.com/${'a'.repeat(2040)}`;
+    try {
+      normalizeAndHashUrl(longUrl);
+      expect.unreachable();
+    } catch (err) {
+      expect(err).toBeInstanceOf(UnprocessableEntityError);
+      expect((err as UnprocessableEntityError).details).toEqual([
+        { field: 'url', code: 'too_big' },
+      ]);
+    }
+  });
+
+  it('blocks private, loopback, link-local, metadata, CGNAT, and IPv4-mapped IPv6 addresses', () => {
+    for (const blocked of [
+      '127.0.0.1',
+      '10.0.0.1',
+      '172.16.0.1',
+      '192.168.1.1',
+      '169.254.169.254',
+      '100.64.0.1',
+      '0.0.0.0',
+      '::1',
+      '::',
+      'fc00::1',
+      'fd12:3456::1',
+      'fe80::1',
+      '::ffff:127.0.0.1',
+      '::ffff:169.254.169.254',
+    ]) {
+      expect(isBlockedIpAddress(blocked), blocked).toBe(true);
+    }
+
+    for (const allowed of ['93.184.216.34', '1.1.1.1', '2606:2800:220:1:248:1893:25c8:1946']) {
+      expect(isBlockedIpAddress(allowed), allowed).toBe(false);
+    }
+  });
+
+  it('follows up to 5 SSRF-checked redirects and blocks redirects to private IPs or >5 hops', async () => {
+    vi.mocked(lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: 'https://example.com/step-2' } }),
+      )
+      .mockResolvedValueOnce(new Response('ok', { status: 206 }));
+
+    await expect(assertUrlReachable('https://example.com/start')).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://example.com/start',
+      expect.objectContaining({
+        method: 'GET',
+        headers: { Range: 'bytes=0-0' },
+        redirect: 'manual',
+      }),
+    );
+
+    // Redirect to private IP must be rejected with url_not_allowed.
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(
+      new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest' } }),
+    );
+    await expect(assertUrlReachable('https://example.com/ssrf')).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'VALIDATION_ERROR',
+      details: [{ field: 'url', code: 'url_not_allowed' }],
+    });
+
+    // Exceeding 5 redirects must fail with url_unreachable.
+    fetchMock.mockReset();
+    for (let i = 0; i < 6; i += 1) {
+      fetchMock.mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: `https://example.com/hop-${i}` } }),
+      );
+    }
+    await expect(assertUrlReachable('https://example.com/loop')).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'VALIDATION_ERROR',
+      details: [{ field: 'url', code: 'url_unreachable' }],
+    });
+  });
+
+  it('maps fetch timeout / abort errors to url_unreachable', async () => {
+    vi.mocked(lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(
+      new DOMException('Timed out', 'TimeoutError'),
+    );
+
+    await expect(assertUrlReachable('https://example.com/slow')).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'VALIDATION_ERROR',
+      details: [{ field: 'url', code: 'url_unreachable' }],
+    });
+  });
+});
+
+describe('knowledge-file.validator', () => {
+  it('validates PDF, DOCX, and UTF-8 TXT buffers by magic bytes and rejects empty or spoofed files', () => {
+    const pdf = validateAndHashKnowledgeFile({
+      buffer: Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n'),
+      originalName: 'guide.pdf',
+    });
+    expect(pdf.fileType).toBe('pdf');
+    expect(pdf.contentType).toBe('application/pdf');
+    expect(pdf.contentHash).toHaveLength(64);
+
+    const docx = validateAndHashKnowledgeFile({
+      buffer: Buffer.concat([
+        Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+        Buffer.from('[Content_Types].xml...word/document.xml'),
+      ]),
+      originalName: 'handbook.docx',
+    });
+    expect(docx.fileType).toBe('docx');
+
+    const txt = validateAndHashKnowledgeFile({
+      buffer: Buffer.from('Hello FelOps — UTF-8 text!\nLine 2.'),
+      originalName: 'notes.txt',
+    });
+    expect(txt.fileType).toBe('txt');
+
+    // Empty file -> empty_file
+    expect(() => validateAndHashKnowledgeFile({ buffer: Buffer.alloc(0) })).toThrow(
+      expect.objectContaining({
+        statusCode: 422,
+        details: [{ field: 'file', code: 'empty_file' }],
+      }),
+    );
+
+    // Plain text spoofed as .pdf -> unsupported_file_type
+    expect(() =>
+      validateAndHashKnowledgeFile({
+        buffer: Buffer.from('not actually a pdf'),
+        originalName: 'spoof.pdf',
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        statusCode: 422,
+        details: [{ field: 'file', code: 'unsupported_file_type' }],
+      }),
+    );
+
+    // Generic ZIP without DOCX OOXML markers -> unsupported_file_type
+    expect(() =>
+      validateAndHashKnowledgeFile({
+        buffer: Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('random.bin')]),
+        originalName: 'archive.docx',
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        statusCode: 422,
+        details: [{ field: 'file', code: 'unsupported_file_type' }],
+      }),
+    );
+
+    // Invalid UTF-8 binary bytes -> unsupported_file_type
+    expect(() =>
+      validateAndHashKnowledgeFile({
+        buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        originalName: 'image.txt',
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        statusCode: 422,
+        details: [{ field: 'file', code: 'unsupported_file_type' }],
+      }),
+    );
+  });
+});
