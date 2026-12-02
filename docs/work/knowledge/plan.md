@@ -1,6 +1,6 @@
 # Implementation plan: Workspace Knowledge
 
-- **Status:** In Progress
+- **Status:** Done
 - **Created:** 2026-11-28 · **Brief:** [brief.md](brief.md) · **Issue:** [Notion — Knowledge](https://app.notion.com/p/42315d65fe7c81c9ab62fc045c1018e2)
 
 ## 1. Goal & key decisions
@@ -107,19 +107,21 @@ Implement one slice at a time (each independently green, zero premature scaffold
 - **Key tests:** `401` token mismatch, `400`/`413` body errors, `ready`/`failed` + 1000-char truncation, stale `processing` & late `failed` non-regression, deleted source & cross-workspace `204`, transactional `processed_webhook_events` dedup + rollback-on-failure, unknown event `204`, malformed `422`, `AI_SERVICE_MODE=mock` completion.
 - **Session notes:** Verified lint, format, typecheck, build, 14 test files / 103 tests, `openapi:check` (client + internal), docs/harness checks, and fresh-eyes review pass.
 
-### Slice 3 — Knowledge Manage (`feat/knowledge-manage`)
+### Slice 3 — Knowledge Manage (`feat/knowledge-api`)
 
-- [ ] **Pending** · **Depends on:** Slice 2 · **Satisfies:** `AC-1`, `AC-5`, `AC-6`, `AC-7 (partial — client OpenAPI)`
+- [x] **Done** · **Depends on:** Slice 2 · **Satisfies:** `AC-1`, `AC-5`, `AC-6`, `AC-7 (partial — client OpenAPI)`
 - **Scope:** List, detail, retry, and delete endpoints mounted under `/workspaces/:workspaceId/knowledge` in `api/src/routes.ts`, plus `openapi.client.yaml` sync.
 - **Areas:** `routes.ts`, `modules/knowledge/`, `scripts/generate-openapi.ts`, `docs/api/openapi.client.yaml`.
 - **Key tests:** Newest-first pagination, search/type/status + empty-string filters, non-owner `404`, sorted `assignedAgents`, concurrent double-retry & `503` rollback, purge-before-delete & `503` preservation.
+- **Session notes:** Verified lint, format, typecheck, build, 15 test files / 116 tests, and `openapi:check`.
 
-### Slice 4 — Knowledge Create (`feat/knowledge-create`)
+### Slice 4 — Knowledge Create (`feat/knowledge-api`)
 
-- [ ] **Pending** · **Depends on:** Slice 3 · **Satisfies:** `AC-2`, `AC-3`, `AC-7`
+- [x] **Done** · **Depends on:** Slice 3 · **Satisfies:** `AC-2`, `AC-3`, `AC-7`
 - **Scope:** `multer` middleware, URL SSRF/reachability & file signature validators, `POST /knowledge` (URL + file), `openapi.client.yaml` sync, `docs/project-context.md` & work-doc wrap-up.
 - **Areas:** `api/package.json`, `modules/knowledge/`, `scripts/generate-openapi.ts`, `docs/api/`, `docs/project-context.md`, `docs/work/knowledge/`.
 - **Key tests:** URL normalization, SSRF, redirects, 5s timeout, PDF/DOCX/TXT magic bytes, `413` > 10 MB, `409 DUPLICATE_SOURCE` + `23505` race cleanup, AI dispatch failure cleanup.
+- **Session notes:** Verified lint, format, typecheck, build, 17 test files / 129 tests, `openapi:check`, docs/harness checks, and fresh-eyes review pass.
 
 ## 5. Risks, deploy order & rollback
 
