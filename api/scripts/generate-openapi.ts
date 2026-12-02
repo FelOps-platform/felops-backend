@@ -30,8 +30,13 @@ import {
 import {
   KNOWLEDGE_AVAILABILITIES,
   KNOWLEDGE_SOURCE_TYPES,
+  KNOWLEDGE_VALIDATION_CODES,
+  MAX_KNOWLEDGE_DESCRIPTION_LENGTH,
+  MAX_KNOWLEDGE_NAME_LENGTH,
   MAX_KNOWLEDGE_SEARCH_LENGTH,
+  MAX_KNOWLEDGE_URL_LENGTH,
 } from '../src/modules/knowledge/knowledge.constants.js';
+import { createKnowledgeUrlSchema } from '../src/modules/knowledge/knowledge.schemas.js';
 import {
   aiWebhookEnvelopeSchema,
   ingestionStatusDataSchema,
@@ -918,6 +923,74 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             ...commonErrors,
           },
         },
+        post: {
+          tags: ['Knowledge'],
+          summary: 'Create a workspace knowledge source',
+          description:
+            'Creates a workspace knowledge source from a public website URL (application/json or multipart/form-data) or an uploaded PDF, DOCX, or TXT file up to 10 MB (multipart/form-data). Deduplicates by content hash per workspace and queues asynchronous ingestion in the AI Service.',
+          operationId: 'createKnowledgeSource',
+          security: [{ userAccessToken: [] }],
+          parameters: [idPathParam('workspaceId')],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/CreateKnowledgeUrlRequest' },
+                example: {
+                  name: 'Help Center FAQ',
+                  description: 'Customer support FAQ articles',
+                  url: 'https://example.com/faq',
+                },
+              },
+              'multipart/form-data': {
+                schema: { $ref: '#/components/schemas/CreateKnowledgeMultipartRequest' },
+              },
+            },
+          },
+          responses: {
+            '202': {
+              description: 'Knowledge source accepted for asynchronous ingestion',
+              content: jsonContent('KnowledgeSourceSummaryResponse', {
+                data: {
+                  id: 102,
+                  name: 'Help Center FAQ',
+                  description: 'Customer support FAQ articles',
+                  type: 'url',
+                  availability: 'processing',
+                  assignedAgentsCount: 0,
+                  createdAt: '2026-11-29T12:10:00.000Z',
+                  updatedAt: '2026-11-29T12:10:00.000Z',
+                },
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': notFoundResponse('workspace'),
+            '409': {
+              description:
+                'A knowledge source with the same content already exists in this workspace',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ErrorResponse' },
+                  example: {
+                    error: {
+                      code: 'DUPLICATE_SOURCE',
+                      details: [
+                        {
+                          sourceId: 101,
+                          name: 'Return Policy',
+                          availability: 'ready',
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+            ...commonErrors,
+            '502': errorResponseRef('UpstreamInvalidResponse'),
+            '503': knowledgeUpstreamUnavailable(['ai_service', 'storage']),
+          },
+        },
       },
       '/workspaces/{workspaceId}/knowledge/{sourceId}': {
         get: {
@@ -1054,6 +1127,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
               type: 'string',
               enum: [
                 'invalid_type',
+                'invalid_value',
                 'too_small',
                 'too_big',
                 'invalid_format',
@@ -1061,9 +1135,10 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
                 'custom',
                 'invalid_action',
                 'invalid_source',
+                ...KNOWLEDGE_VALIDATION_CODES,
               ],
               description:
-                'Validation issue code from Zod 4 or domain assignment checks (invalid_action, invalid_source).',
+                'Validation issue code from Zod 4 or domain checks (invalid_action, invalid_source, url_not_allowed, url_unreachable, unsupported_file_type, empty_file).',
               example: 'invalid_format',
             },
             params: {
@@ -1389,6 +1464,22 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
         },
         ReplaceAgentActionsRequest: zodToOpenApiSchema(replaceAgentActionsSchema),
         ReplaceAgentKnowledgeRequest: zodToOpenApiSchema(replaceAgentKnowledgeSchema),
+        CreateKnowledgeUrlRequest: zodToOpenApiSchema(createKnowledgeUrlSchema),
+        CreateKnowledgeMultipartRequest: {
+          type: 'object',
+          required: ['name'],
+          properties: {
+            name: { type: 'string', minLength: 1, maxLength: MAX_KNOWLEDGE_NAME_LENGTH },
+            description: { type: 'string', maxLength: MAX_KNOWLEDGE_DESCRIPTION_LENGTH },
+            type: { type: 'string', enum: [...KNOWLEDGE_SOURCE_TYPES] },
+            url: { type: 'string', minLength: 1, maxLength: MAX_KNOWLEDGE_URL_LENGTH },
+            file: {
+              type: 'string',
+              format: 'binary',
+              description: 'PDF, DOCX, or UTF-8 TXT file up to 10 MB',
+            },
+          },
+        },
       },
       responses: {
         MalformedRequest: {
