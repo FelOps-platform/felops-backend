@@ -107,6 +107,7 @@ sequenceDiagram
 
 - Source versioning and bulk upload.
 - Scheduled website URL re-ingestion to avoid stale data after website updates.
+- Direct-to-object-storage uploads via Backend-issued presigned upload URLs (two-step upload + async verification/deduplication) if file size limits or upload concurrency grow beyond Backend streaming capacity.
 
 ## 4. Decisions
 
