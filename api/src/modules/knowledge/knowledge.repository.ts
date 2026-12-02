@@ -28,6 +28,19 @@ export interface UpdateKnowledgeSourceIngestionStatusInput {
   errorMessage: string | null;
 }
 
+export interface InsertKnowledgeSourceInput {
+  workspaceId: number;
+  sourceType: KnowledgeSourceRecord['sourceType'];
+  contentHash: string;
+  name: string;
+  description: string | null;
+  url: string | null;
+  fileType: KnowledgeSourceRecord['fileType'];
+  storageKey: string | null;
+  storageContentType: string | null;
+  createdBy: number;
+}
+
 const knowledgeSourceWithCountSelect = {
   id: knowledgeSources.id,
   workspaceId: knowledgeSources.workspaceId,
@@ -188,6 +201,48 @@ export async function countAssignedAgentsForSource(
     .where(eq(agentsKnowledgeSources.sourceId, sourceId));
 
   return Number(row?.total ?? 0);
+}
+
+export async function findKnowledgeSourceByHash(
+  input: { workspaceId: number; contentHash: string },
+  tx: DbExecutor = getDb(),
+): Promise<KnowledgeSourceRecord | null> {
+  const [row] = await tx
+    .select()
+    .from(knowledgeSources)
+    .where(
+      and(
+        eq(knowledgeSources.workspaceId, input.workspaceId),
+        eq(knowledgeSources.contentHash, input.contentHash),
+      ),
+    )
+    .limit(1);
+
+  return row ?? null;
+}
+
+export async function insertKnowledgeSource(
+  input: InsertKnowledgeSourceInput,
+  tx: DbExecutor = getDb(),
+): Promise<KnowledgeSourceRecord> {
+  const [row] = await tx
+    .insert(knowledgeSources)
+    .values({
+      workspaceId: input.workspaceId,
+      sourceType: input.sourceType,
+      contentHash: input.contentHash,
+      name: input.name,
+      description: input.description,
+      url: input.url,
+      fileType: input.fileType,
+      storageKey: input.storageKey,
+      storageContentType: input.storageContentType,
+      status: 'processing',
+      createdBy: input.createdBy,
+    })
+    .returning();
+
+  return row;
 }
 
 export async function deleteKnowledgeSourceById(
