@@ -1,5 +1,8 @@
+import { EventEmitter } from 'node:events';
 import { lookup } from 'node:dns/promises';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import http from 'node:http';
+import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +17,53 @@ import {
 vi.mock('node:dns/promises', () => ({
   lookup: vi.fn(),
 }));
+
+function mockProbeRequests(
+  outcomes: Array<{ statusCode: number; location?: string } | { error: Error }>,
+) {
+  let index = 0;
+  const handler = (
+    url: string | URL,
+    options: https.RequestOptions,
+    cb?: (res: http.IncomingMessage) => void,
+  ) => {
+    const req = new EventEmitter() as http.ClientRequest;
+    req.end = (() => {
+      const target = typeof url === 'string' ? new URL(url) : url;
+      const runOutcome = () => {
+        const next = outcomes[index++] ?? { statusCode: 200 };
+        if ('error' in next) {
+          req.emit('error', next.error);
+          return;
+        }
+        const res = new EventEmitter() as http.IncomingMessage;
+        res.statusCode = next.statusCode;
+        res.headers = next.location ? { location: next.location } : {};
+        res.destroy = (() => res) as http.IncomingMessage['destroy'];
+        cb?.(res);
+      };
+
+      if (typeof options.lookup === 'function') {
+        options.lookup(target.hostname, { all: true }, (err) => {
+          if (err) {
+            req.emit('error', err);
+            return;
+          }
+          runOutcome();
+        });
+      } else {
+        runOutcome();
+      }
+      return req;
+    }) as http.ClientRequest['end'];
+    return req;
+  };
+
+  return {
+    httpsSpy: vi.spyOn(https, 'request').mockImplementation(handler as typeof https.request),
+    httpSpy: vi.spyOn(http, 'request').mockImplementation(handler as typeof http.request),
+  };
+}
 
 describe('knowledge-url.validator', () => {
   afterEach(() => {
@@ -87,29 +137,25 @@ describe('knowledge-url.validator', () => {
 
   it('follows up to 5 SSRF-checked redirects and blocks redirects to private IPs or >5 hops', async () => {
     vi.mocked(lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
-    const fetchMock = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(
-        new Response(null, { status: 302, headers: { location: 'https://example.com/step-2' } }),
-      )
-      .mockResolvedValueOnce(new Response('ok', { status: 206 }));
+    const { httpsSpy } = mockProbeRequests([
+      { statusCode: 302, location: 'https://example.com/step-2' },
+      { statusCode: 206 },
+    ]);
 
     await expect(assertUrlReachable('https://example.com/start')).resolves.toBeUndefined();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://example.com/start',
+    expect(httpsSpy).toHaveBeenCalledTimes(2);
+    expect(httpsSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ href: 'https://example.com/start' }),
       expect.objectContaining({
         method: 'GET',
         headers: { Range: 'bytes=0-0' },
-        redirect: 'manual',
       }),
+      expect.any(Function),
     );
 
-    // Redirect to private IP must be rejected with url_not_allowed.
-    fetchMock.mockReset();
-    fetchMock.mockResolvedValueOnce(
-      new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest' } }),
-    );
+    // Redirect to private IP must be rejected with url_not_allowed inside pinned lookup.
+    vi.restoreAllMocks();
+    mockProbeRequests([{ statusCode: 302, location: 'http://169.254.169.254/latest' }]);
     await expect(assertUrlReachable('https://example.com/ssrf')).rejects.toMatchObject({
       statusCode: 422,
       code: 'VALIDATION_ERROR',
@@ -117,12 +163,13 @@ describe('knowledge-url.validator', () => {
     });
 
     // Exceeding 5 redirects must fail with url_unreachable.
-    fetchMock.mockReset();
-    for (let i = 0; i < 6; i += 1) {
-      fetchMock.mockResolvedValueOnce(
-        new Response(null, { status: 302, headers: { location: `https://example.com/hop-${i}` } }),
-      );
-    }
+    vi.restoreAllMocks();
+    mockProbeRequests(
+      Array.from({ length: 6 }, (_unused, i) => ({
+        statusCode: 302,
+        location: `https://example.com/hop-${i}`,
+      })),
+    );
     await expect(assertUrlReachable('https://example.com/loop')).rejects.toMatchObject({
       statusCode: 422,
       code: 'VALIDATION_ERROR',
@@ -130,7 +177,7 @@ describe('knowledge-url.validator', () => {
     });
   });
 
-  it('maps fetch timeout / abort errors to url_unreachable and blocks trailing-dot internal hosts', async () => {
+  it('maps request timeout / abort errors to url_unreachable and blocks trailing-dot internal hosts', async () => {
     await expect(assertUrlReachable('http://localhost./secret')).rejects.toMatchObject({
       statusCode: 422,
       code: 'VALIDATION_ERROR',
@@ -145,9 +192,9 @@ describe('knowledge-url.validator', () => {
     });
 
     vi.mocked(lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
-    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(
-      new DOMException('Timed out', 'TimeoutError'),
-    );
+    mockProbeRequests([
+      { error: new DOMException('Timed out', 'TimeoutError') as unknown as Error },
+    ]);
 
     await expect(assertUrlReachable('https://example.com/slow')).rejects.toMatchObject({
       statusCode: 422,

@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
+import type { LookupAddress } from 'node:dns';
 import { lookup } from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
 import { isIP } from 'node:net';
 import { UnprocessableEntityError } from '../../errors/app-error.js';
 import {
@@ -54,25 +57,10 @@ export async function assertUrlReachable(normalizedUrl: string): Promise<void> {
 
   for (let redirects = 0; redirects <= URL_PROBE_MAX_REDIRECTS; redirects += 1) {
     const parsed = parseAllowedHttpUrl(currentUrl);
-    await assertPublicHost(parsed.hostname, signal);
+    const response = await probeOnceWithPinnedLookup(parsed, signal);
 
-    let response: Response;
-    try {
-      response = await fetch(parsed.toString(), {
-        method: 'GET',
-        headers: { Range: 'bytes=0-0' },
-        redirect: 'manual',
-        signal,
-      });
-    } catch (err) {
-      throw urlUnreachableError(err);
-    }
-
-    // Cancel body immediately; we only verify reachability, never buffer remote pages.
-    await response.body?.cancel().catch(() => undefined);
-
-    if (REDIRECT_STATUSES.has(response.status)) {
-      const location = response.headers.get('location');
+    if (REDIRECT_STATUSES.has(response.statusCode)) {
+      const location = response.location;
       if (!location || redirects >= URL_PROBE_MAX_REDIRECTS) {
         throw urlUnreachableError();
       }
@@ -85,7 +73,7 @@ export async function assertUrlReachable(normalizedUrl: string): Promise<void> {
     }
 
     // 2xx (including 206 Partial Content) and 416 (resource exists, range rejected) count as reachable.
-    if ((response.status >= 200 && response.status < 300) || response.status === 416) {
+    if ((response.statusCode >= 200 && response.statusCode < 300) || response.statusCode === 416) {
       return;
     }
 
@@ -125,29 +113,85 @@ function parseAllowedHttpUrl(rawUrl: string): URL {
   return parsed;
 }
 
-async function assertPublicHost(rawHostname: string, signal: AbortSignal): Promise<void> {
-  const hostname = rawHostname
-    .replace(/^\[|\]$/g, '')
-    .replace(/\.+$/, '')
-    .toLowerCase();
-  if (
-    !hostname ||
-    hostname === 'localhost' ||
-    hostname.endsWith('.localhost') ||
-    hostname.endsWith('.local') ||
-    hostname.endsWith('.internal')
-  ) {
-    throw urlNotAllowedError();
+function probeOnceWithPinnedLookup(
+  parsed: URL,
+  signal: AbortSignal,
+): Promise<{ statusCode: number; location: string | undefined }> {
+  // Reject blocked hostnames and literal private IPs upfront (net.connect skips lookup for IP literals).
+  const normalizedHost = normalizeHostname(parsed.hostname);
+  assertAllowedHostname(normalizedHost);
+  if (isIP(stripZoneId(normalizedHost)) !== 0 && isBlockedIpAddress(normalizedHost)) {
+    return Promise.reject(urlNotAllowedError());
   }
 
-  if (isIP(stripZoneId(hostname)) !== 0) {
+  const transport = parsed.protocol === 'https:' ? https : http;
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finishError = (err: unknown) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      reject(err instanceof UnprocessableEntityError ? err : urlUnreachableError(err));
+    };
+
+    const req = transport.request(
+      parsed,
+      {
+        method: 'GET',
+        headers: { Range: 'bytes=0-0' },
+        signal,
+        // Pin DNS resolution inside the socket connect path to eliminate DNS-rebinding TOCTOU.
+        lookup: (rawHostname, options, callback) => {
+          void resolvePublicAddresses(rawHostname, signal)
+            .then((records) => {
+              if (options.all) {
+                callback(null, records);
+                return;
+              }
+              callback(null, records[0].address, records[0].family);
+            })
+            .catch((err: unknown) => {
+              const error = err instanceof Error ? err : new Error(String(err));
+              callback(error, '', 4);
+            });
+        },
+      },
+      (res) => {
+        // Discard body immediately; we only verify reachability, never buffer remote pages.
+        res.destroy();
+        if (settled) {
+          return;
+        }
+        settled = true;
+        const rawLocation = res.headers.location;
+        const location = Array.isArray(rawLocation) ? rawLocation[0] : rawLocation;
+        resolve({ statusCode: res.statusCode ?? 0, location });
+      },
+    );
+
+    req.once('error', finishError);
+    req.end();
+  });
+}
+
+async function resolvePublicAddresses(
+  rawHostname: string,
+  signal: AbortSignal,
+): Promise<LookupAddress[]> {
+  const hostname = normalizeHostname(rawHostname);
+  assertAllowedHostname(hostname);
+
+  const ipFamily = isIP(stripZoneId(hostname));
+  if (ipFamily !== 0) {
     if (isBlockedIpAddress(hostname)) {
       throw urlNotAllowedError();
     }
-    return;
+    return [{ address: hostname, family: ipFamily }];
   }
 
-  let records: Array<{ address: string }>;
+  let records: LookupAddress[];
   try {
     records = await raceWithAbort(lookup(hostname, { all: true, verbatim: true }), signal);
   } catch (err) {
@@ -162,6 +206,27 @@ async function assertPublicHost(rawHostname: string, signal: AbortSignal): Promi
     if (isBlockedIpAddress(record.address)) {
       throw urlNotAllowedError();
     }
+  }
+
+  return records;
+}
+
+function normalizeHostname(rawHostname: string): string {
+  return rawHostname
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.+$/, '')
+    .toLowerCase();
+}
+
+function assertAllowedHostname(hostname: string): void {
+  if (
+    !hostname ||
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    hostname.endsWith('.local') ||
+    hostname.endsWith('.internal')
+  ) {
+    throw urlNotAllowedError();
   }
 }
 
