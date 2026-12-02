@@ -1,4 +1,7 @@
+import { EventEmitter } from 'node:events';
 import { lookup } from 'node:dns/promises';
+import type http from 'node:http';
+import https from 'node:https';
 import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -49,6 +52,41 @@ describe('POST /api/v1/workspaces/:workspaceId/knowledge', () => {
     app = createApp();
   });
 
+  let httpsProbeSpy: ReturnType<typeof vi.spyOn>;
+
+  function mockHttpsProbeStatus(statusCode: number) {
+    return vi.spyOn(https, 'request').mockImplementation(((
+      url: string | URL,
+      options: https.RequestOptions,
+      cb?: (res: http.IncomingMessage) => void,
+    ) => {
+      const req = new EventEmitter() as http.ClientRequest;
+      req.end = (() => {
+        const target = typeof url === 'string' ? new URL(url) : url;
+        const deliver = () => {
+          const res = new EventEmitter() as http.IncomingMessage;
+          res.statusCode = statusCode;
+          res.headers = {};
+          res.destroy = (() => res) as http.IncomingMessage['destroy'];
+          cb?.(res);
+        };
+        if (typeof options.lookup === 'function') {
+          options.lookup(target.hostname, { all: true }, (err) => {
+            if (err) {
+              req.emit('error', err);
+              return;
+            }
+            deliver();
+          });
+        } else {
+          deliver();
+        }
+        return req;
+      }) as http.ClientRequest['end'];
+      return req;
+    }) as typeof https.request);
+  }
+
   beforeEach(async () => {
     await runtime.reset();
     vi.mocked(lookup)
@@ -60,7 +98,7 @@ describe('POST /api/v1/workspaces/:workspaceId/knowledge', () => {
       .mockReset()
       .mockResolvedValue('https://res.cloudinary.com/signed-create');
     vi.mocked(deleteObject).mockReset().mockResolvedValue(undefined);
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok', { status: 206 }));
+    httpsProbeSpy = mockHttpsProbeStatus(206);
   });
 
   afterEach(() => {
@@ -120,8 +158,7 @@ describe('POST /api/v1/workspaces/:workspaceId/knowledge', () => {
     });
 
     // Submitting an equivalent URL must fail with 409 DUPLICATE_SOURCE without probing again.
-    const fetchSpy = vi.mocked(globalThis.fetch);
-    fetchSpy.mockClear();
+    httpsProbeSpy.mockClear();
 
     const duplicate = await request(app)
       .post(`/api/v1/workspaces/${owner.workspace.id}/knowledge`)
@@ -144,7 +181,7 @@ describe('POST /api/v1/workspaces/:workspaceId/knowledge', () => {
         ],
       },
     });
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(httpsProbeSpy).not.toHaveBeenCalled();
   });
 
   it('creates a URL source via multipart/form-data and rejects private or unreachable URLs', async () => {
@@ -167,7 +204,8 @@ describe('POST /api/v1/workspaces/:workspaceId/knowledge', () => {
       error: { code: 'VALIDATION_ERROR', details: [{ field: 'url', code: 'url_not_allowed' }] },
     });
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('not found', { status: 404 }));
+    httpsProbeSpy.mockRestore();
+    mockHttpsProbeStatus(404);
     const unreachable = await request(app)
       .post(`/api/v1/workspaces/${owner.workspace.id}/knowledge`)
       .set('Authorization', `Bearer ${owner.token}`)
