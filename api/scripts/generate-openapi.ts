@@ -27,11 +27,16 @@ import {
   verifyEmailSchema,
 } from '../src/modules/auth/auth.schemas.js';
 import {
+  KNOWLEDGE_AVAILABILITIES,
+  KNOWLEDGE_SOURCE_TYPES,
+  MAX_KNOWLEDGE_SEARCH_LENGTH,
+} from '../src/modules/knowledge/knowledge.constants.js';
+import {
   aiWebhookEnvelopeSchema,
   ingestionStatusDataSchema,
 } from '../src/modules/webhooks/webhooks.schemas.js';
 import { createWorkspaceSchema } from '../src/modules/workspaces/workspaces.schemas.js';
-import { PG_INT4_MAX } from '../src/shared/constants.js';
+import { DEFAULT_LIMIT, DEFAULT_PAGE, MAX_LIMIT, PG_INT4_MAX } from '../src/shared/pagination.js';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const CLIENT_OUTPUT_PATH = resolve(SCRIPT_DIR, '../../docs/api/openapi.client.yaml');
@@ -141,6 +146,39 @@ function workspaceOrAgentNotFound() {
   });
 }
 
+function workspaceOrKnowledgeSourceNotFound() {
+  return multiErrorResponse('Workspace or knowledge source not found', {
+    workspaceNotFound: {
+      summary: 'Workspace does not exist or caller is not the owner',
+      value: { error: { code: 'NOT_FOUND', details: [{ resource: 'workspace' }] } },
+    },
+    knowledgeSourceNotFound: {
+      summary: 'Knowledge source does not exist in this workspace',
+      value: { error: { code: 'NOT_FOUND', details: [{ resource: 'knowledge_source' }] } },
+    },
+  });
+}
+
+function knowledgeUpstreamUnavailable(services: Array<'storage' | 'ai_service'>) {
+  const examples: Record<string, { summary: string; value: Record<string, unknown> }> = {};
+  if (services.includes('ai_service')) {
+    examples.aiServiceUnavailable = {
+      summary: 'AI Service is unavailable',
+      value: { error: { code: 'UPSTREAM_UNAVAILABLE', details: [{ service: 'ai_service' }] } },
+    };
+  }
+  if (services.includes('storage')) {
+    examples.storageUnavailable = {
+      summary: 'Object storage is unavailable',
+      value: { error: { code: 'UPSTREAM_UNAVAILABLE', details: [{ service: 'storage' }] } },
+    };
+  }
+  return multiErrorResponse(
+    'Upstream dependency unavailable; the request can be retried',
+    examples,
+  );
+}
+
 function duplicateNameResponse() {
   return {
     description: 'An agent with this name already exists in the workspace',
@@ -165,7 +203,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
       title: 'FelOps Backend Client API',
       version: '1.0.0',
       description:
-        'Client-facing REST API for FelOps. Covers implemented Health, Authentication, Workspace onboarding, and Agent management endpoints.',
+        'Client-facing REST API for FelOps. Covers implemented Health, Authentication, Workspace onboarding, Agent management, and Workspace Knowledge endpoints.',
     },
     servers: [
       { url: 'http://localhost:3000/api/v1', description: 'Local' },
@@ -179,6 +217,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
       },
       { name: 'Workspaces', description: 'Owner-scoped workspace onboarding and selection' },
       { name: 'Agents', description: 'Workspace-scoped AI agent configuration' },
+      { name: 'Knowledge', description: 'Workspace-scoped knowledge source library and ingestion' },
     ],
     paths: {
       '/health': {
@@ -784,6 +823,154 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
           },
         },
       },
+      '/workspaces/{workspaceId}/knowledge': {
+        get: {
+          tags: ['Knowledge'],
+          summary: 'List workspace knowledge sources',
+          description:
+            'Returns a paginated list of workspace knowledge sources ordered newest first, with optional name search, type filter, and status filter. Empty query values are treated as omitted.',
+          operationId: 'listKnowledgeSources',
+          security: [{ userAccessToken: [] }],
+          parameters: [
+            idPathParam('workspaceId'),
+            queryParam('page', {
+              type: 'integer',
+              minimum: 1,
+              maximum: PG_INT4_MAX,
+              default: DEFAULT_PAGE,
+            }),
+            queryParam('limit', {
+              type: 'integer',
+              minimum: 1,
+              maximum: MAX_LIMIT,
+              default: DEFAULT_LIMIT,
+            }),
+            queryParam('search', {
+              type: 'string',
+              maxLength: MAX_KNOWLEDGE_SEARCH_LENGTH,
+            }),
+            queryParam('type', {
+              type: 'string',
+              enum: [...KNOWLEDGE_SOURCE_TYPES],
+            }),
+            queryParam('status', {
+              type: 'string',
+              enum: [...KNOWLEDGE_AVAILABILITIES],
+            }),
+          ],
+          responses: {
+            '200': {
+              description: 'Paginated workspace knowledge sources',
+              content: jsonContent('KnowledgeListResponse', {
+                data: [
+                  {
+                    id: 101,
+                    name: 'Return Policy',
+                    description: 'Refund and return SLA rules',
+                    type: 'pdf',
+                    availability: 'ready',
+                    assignedAgentsCount: 2,
+                    createdAt: '2026-11-29T12:00:00.000Z',
+                    updatedAt: '2026-11-29T12:00:05.000Z',
+                  },
+                ],
+                meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': notFoundResponse('workspace'),
+            ...commonErrors,
+          },
+        },
+      },
+      '/workspaces/{workspaceId}/knowledge/{sourceId}': {
+        get: {
+          tags: ['Knowledge'],
+          summary: 'Get knowledge source detail',
+          description:
+            'Returns full workspace knowledge source metadata, optional URL and ingestion error message, and assigned agents sorted by agent name.',
+          operationId: 'getKnowledgeSource',
+          security: [{ userAccessToken: [] }],
+          parameters: [idPathParam('workspaceId'), idPathParam('sourceId')],
+          responses: {
+            '200': {
+              description: 'Knowledge source detail',
+              content: jsonContent('KnowledgeSourceDetailResponse', {
+                data: {
+                  id: 101,
+                  name: 'Return Policy',
+                  description: 'Refund and return SLA rules',
+                  type: 'pdf',
+                  availability: 'ready',
+                  url: null,
+                  errorMessage: null,
+                  assignedAgentsCount: 1,
+                  assignedAgents: [{ id: 1, name: 'Customer Experience' }],
+                  createdAt: '2026-11-29T12:00:00.000Z',
+                  updatedAt: '2026-11-29T12:00:05.000Z',
+                },
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': workspaceOrKnowledgeSourceNotFound(),
+            ...commonErrors,
+          },
+        },
+        delete: {
+          tags: ['Knowledge'],
+          summary: 'Delete knowledge source',
+          description:
+            'Purges vectors in the AI Service first, then deletes the workspace knowledge source, cascades agent assignments, and best-effort deletes any stored file object.',
+          operationId: 'deleteKnowledgeSource',
+          security: [{ userAccessToken: [] }],
+          parameters: [idPathParam('workspaceId'), idPathParam('sourceId')],
+          responses: {
+            '204': { description: 'Knowledge source deleted' },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': workspaceOrKnowledgeSourceNotFound(),
+            ...commonErrors,
+            '502': errorResponseRef('UpstreamInvalidResponse'),
+            '503': knowledgeUpstreamUnavailable(['ai_service']),
+          },
+        },
+      },
+      '/workspaces/{workspaceId}/knowledge/{sourceId}/retry': {
+        post: {
+          tags: ['Knowledge'],
+          summary: 'Retry failed knowledge source ingestion',
+          description:
+            'Atomically transitions a failed source back to processing, generates a fresh signed download URL for file sources, and re-dispatches ingestion to the AI Service. Restores failed state if signing or dispatch fails.',
+          operationId: 'retryKnowledgeSource',
+          security: [{ userAccessToken: [] }],
+          parameters: [idPathParam('workspaceId'), idPathParam('sourceId')],
+          responses: {
+            '202': {
+              description: 'Knowledge source re-queued for ingestion',
+              content: jsonContent('KnowledgeSourceSummaryResponse', {
+                data: {
+                  id: 101,
+                  name: 'Return Policy',
+                  description: 'Refund and return SLA rules',
+                  type: 'pdf',
+                  availability: 'processing',
+                  assignedAgentsCount: 1,
+                  createdAt: '2026-11-29T12:00:00.000Z',
+                  updatedAt: '2026-11-29T12:05:00.000Z',
+                },
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': workspaceOrKnowledgeSourceNotFound(),
+            '409': {
+              description: 'Source is not in failed status',
+              content: inlineErrorContent('SOURCE_NOT_FAILED'),
+            },
+            ...commonErrors,
+            '502': errorResponseRef('UpstreamInvalidResponse'),
+            '503': knowledgeUpstreamUnavailable(['ai_service', 'storage']),
+          },
+        },
+      },
     },
     components: {
       securitySchemes: {
@@ -1057,6 +1244,87 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             data: { type: 'array', items: { $ref: '#/components/schemas/AgentAssignedSource' } },
           },
         },
+        KnowledgeAssignedAgent: {
+          type: 'object',
+          required: ['id', 'name'],
+          properties: {
+            id: { type: 'integer', example: 1 },
+            name: { type: 'string', example: 'Customer Experience' },
+          },
+        },
+        KnowledgeSourceSummary: {
+          type: 'object',
+          required: [
+            'id',
+            'name',
+            'description',
+            'type',
+            'availability',
+            'assignedAgentsCount',
+            'createdAt',
+            'updatedAt',
+          ],
+          properties: {
+            id: { type: 'integer', example: 101 },
+            name: { type: 'string', example: 'Return Policy' },
+            description: { type: 'string', nullable: true, example: 'Refund and return SLA rules' },
+            type: { type: 'string', enum: [...KNOWLEDGE_SOURCE_TYPES] },
+            availability: { type: 'string', enum: [...KNOWLEDGE_AVAILABILITIES] },
+            assignedAgentsCount: { type: 'integer', minimum: 0, example: 2 },
+            createdAt: { type: 'string', format: 'date-time' },
+            updatedAt: { type: 'string', format: 'date-time' },
+          },
+        },
+        KnowledgeSourceDetail: {
+          type: 'object',
+          required: [
+            'id',
+            'name',
+            'description',
+            'type',
+            'availability',
+            'url',
+            'errorMessage',
+            'assignedAgentsCount',
+            'assignedAgents',
+            'createdAt',
+            'updatedAt',
+          ],
+          properties: {
+            id: { type: 'integer', example: 101 },
+            name: { type: 'string', example: 'Return Policy' },
+            description: { type: 'string', nullable: true, example: 'Refund and return SLA rules' },
+            type: { type: 'string', enum: [...KNOWLEDGE_SOURCE_TYPES] },
+            availability: { type: 'string', enum: [...KNOWLEDGE_AVAILABILITIES] },
+            url: { type: 'string', nullable: true, example: null },
+            errorMessage: { type: 'string', nullable: true, example: null },
+            assignedAgentsCount: { type: 'integer', minimum: 0, example: 1 },
+            assignedAgents: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/KnowledgeAssignedAgent' },
+            },
+            createdAt: { type: 'string', format: 'date-time' },
+            updatedAt: { type: 'string', format: 'date-time' },
+          },
+        },
+        KnowledgeListResponse: {
+          type: 'object',
+          required: ['data', 'meta'],
+          properties: {
+            data: { type: 'array', items: { $ref: '#/components/schemas/KnowledgeSourceSummary' } },
+            meta: { $ref: '#/components/schemas/Meta' },
+          },
+        },
+        KnowledgeSourceSummaryResponse: {
+          type: 'object',
+          required: ['data'],
+          properties: { data: { $ref: '#/components/schemas/KnowledgeSourceSummary' } },
+        },
+        KnowledgeSourceDetailResponse: {
+          type: 'object',
+          required: ['data'],
+          properties: { data: { $ref: '#/components/schemas/KnowledgeSourceDetail' } },
+        },
         SignUpRequest: zodToOpenApiSchema(signUpSchema),
         VerifyEmailRequest: zodToOpenApiSchema(verifyEmailSchema),
         ResendVerificationRequest: zodToOpenApiSchema(resendVerificationSchema),
@@ -1117,6 +1385,10 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
         ForbiddenOrigin: {
           description: 'Cookie-authenticated request came from a disallowed Origin',
           content: inlineErrorContent('FORBIDDEN'),
+        },
+        UpstreamInvalidResponse: {
+          description: 'Upstream service returned an unusable response',
+          content: inlineErrorContent('UPSTREAM_INVALID_RESPONSE'),
         },
         UpstreamUnavailable: {
           description: 'Email delivery is unavailable; the request can be retried',
