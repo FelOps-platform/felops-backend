@@ -101,7 +101,7 @@ async function createUrlKnowledgeSource(
       description: created.description,
     });
   } catch (err) {
-    await cleanupFailedCreateRow(input.workspaceId, created.id);
+    await cleanupFailedCreateRow({ workspaceId: input.workspaceId, sourceId: created.id });
     throw err;
   }
 
@@ -164,7 +164,7 @@ async function createFileKnowledgeSource(
       description: created.description,
     });
   } catch (err) {
-    await cleanupFailedCreateRow(input.workspaceId, created.id);
+    await cleanupFailedCreateRow({ workspaceId: input.workspaceId, sourceId: created.id });
     await cleanupUploadedBlob(input.workspaceId, storageKey);
     throw err;
   }
@@ -204,12 +204,15 @@ function duplicateSourceError(existing: KnowledgeSourceRecord, cause?: unknown):
   );
 }
 
-async function cleanupFailedCreateRow(workspaceId: number, sourceId: number): Promise<void> {
+async function cleanupFailedCreateRow(input: {
+  workspaceId: number;
+  sourceId: number;
+}): Promise<void> {
   try {
-    await deleteKnowledgeSourceById({ workspaceId, sourceId });
+    await deleteKnowledgeSourceById(input);
   } catch (cleanupErr) {
     getLogger().error(
-      { err: cleanupErr, workspaceId, sourceId },
+      { err: cleanupErr, workspaceId: input.workspaceId, sourceId: input.sourceId },
       'Failed to clean up knowledge source row after AI dispatch error',
     );
   }

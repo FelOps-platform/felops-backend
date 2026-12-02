@@ -12,6 +12,7 @@ const uploadSingleFile = multer({
   limits: {
     fileSize: MAX_KNOWLEDGE_FILE_BYTES,
     files: 1,
+    fields: 10,
   },
 }).single('file');
 
