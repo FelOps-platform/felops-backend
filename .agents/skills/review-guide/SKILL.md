@@ -1,161 +1,86 @@
 ---
 name: review-guide
-description: "Use after implementing a feature or when given a branch, diff, or PR to produce a risk-ordered, human-friendly code review guide."
+description: "Use after implementing a feature or when given a branch, diff, or PR to produce a fast, scannable, risk-ordered code review guide."
 ---
 
 # Code Review Guide
 
-Produce a concise, cognitive-load-aware review guide that helps a human reviewer build an accurate
-mental model fast and spend their attention on the highest-risk logic rather than alphabetical diff
-noise.
+Produce a fast, scannable review guide that lets a human reviewer grasp the change in 30 seconds and
+spend their attention strictly on high-risk logic and real decisions.
 
-## 1. When to Activate & Required Inputs
+## 1. Ground Truth First
 
-Activate when asked for a review guide or walkthrough after implementing a feature/slice, or when
-given a branch, commit range, working-tree diff, or PR.
+Inspect primary sources directly before writing—never draft from memory:
 
-Inspect primary sources directly before writing—never author a guide from memory:
+1. **Diff & branch:** `git status -sb`, `git log --oneline <base>..HEAD`, and `git diff --stat <base>..HEAD` (or `bash bin/diff.sh` if untracked files exist).
+2. **Changed code:** Read the core files to verify exact line ranges, invariants, and failure paths.
+3. **Intent:** Read the linked brief/plan (`docs/work/<slug>/`) or PR description if one exists.
+4. **Checks:** Report only commands actually run on the current `HEAD`.
 
-1. **Diff & branch state:** `git status -sb`, `git log --oneline <base>..HEAD`, and
-   `git diff --stat <base>..HEAD` (or `bash bin/diff.sh` when untracked files are present).
-2. **Actual changed files:** Read the changed source files to verify exact line ranges, invariants,
-   and failure paths.
-3. **Intent & scope:** Read the linked spec, brief, plan (`docs/work/<slug>/`), or PR description if
-   one exists.
-4. **Verification evidence:** Read exact observed command/test output from the current run; never
-   infer or reuse stale results.
+## 2. Adaptive Size & Line Budget
 
-## 2. Select Complexity Tier (Adaptive Sizing)
+Keep the guide compact—every extra line taxes reviewer attention:
 
-Classify the change before drafting so minor diffs stay short and risky changes get depth:
-
-| Tier | Criteria | Guide Shape |
+| Tier | Criteria | Max Length & Shape |
 | --- | --- | --- |
-| **Small** | ≤ ~100 LOC, single concern, low risk (bug fix, copy/config tweak, isolated helper) | 1-screen guide: **TL;DR** + **1–3 numbered stops** + **Verification**. Omit diagrams, skim tables, and long checklists. |
-| **Standard** | ~100–400 LOC, multi-layer feature slice, no migrations or security boundary changes | **TL;DR** + optional compact flow diagram (if data crosses ≥ 3 layers) + **3–5 risk-ordered stops** + **Judgment Calls** + **Skim Table** + **Verification** + **3–5 item checklist**. |
-| **High-Risk** | > ~400 LOC **or** touches auth/authz, tenancy, DB migrations/schema, state machines, concurrency/idempotency, external I/O/payments, or API contracts | Full **Standard** shape **plus** mandatory **Pre-Deploy / Operational Flags** box and mandatory **Mental Model Diagram** (`flowchart LR` or `sequenceDiagram`), with explicit failure-mode callouts. |
+| **Small** | ≤ ~100 LOC, single concern, low risk | ≤ ~30 lines: **Snapshot** + **1–2 Focus Stops** |
+| **Standard** | ~100–400 LOC, multi-layer, no migrations/security boundaries | ≤ ~60 lines: **Snapshot** + **2–4 Focus Stops** + **Decisions** + **Skip / Skim** |
+| **High-Risk** | > ~400 LOC or touches auth/tenancy, migrations, concurrency, external I/O, or contracts | ≤ ~90 lines: **Snapshot** (with Deploy flags) + compact **Flow** (≤ 6 nodes) + **3–4 Focus Stops** + **Decisions** + **Skip / Skim** |
 
-If a diff exceeds ~400 non-generated LOC without a clear split, note that upfront as a reviewability
-risk.
+## 3. Speed & Readability Rules
 
-## 3. Attention Budgeting & Reading Order
+- **Zero repetition:** Never repeat the same fact across sections. Put verification prompts directly inside each Focus Stop and omit separate bottom checklists.
+- **Short bullets, bold lead-ins:** Max 1–2 lines per bullet. Cut parameter lists, CIDR enumerations, and syntax narration—link the exact lines instead.
+- **Risk-first ordering:** Put security, tenancy, state/concurrency, and rollback paths first. Banish thin routes/controllers, generated specs, lockfiles, tests, and docs to **Skip / Skim**.
+- **One-line checks + honest gaps:** Compress passing automated checks into one line (`lint, typecheck, build, openapi:check, 129/129 tests pass`), then call out only what was **not** tested or needs manual verification.
+- **Adversarial mindset:** When reviewing code authored in the same session, actively surface 1–3 real assumptions, edge cases, or trade-offs under **Decisions to Sanity-Check**.
 
-Default alphabetical `git diff` order causes positional fatigue—reviewers spend peak focus on early
-boilerplate and skim critical bugs buried at the bottom. Always reorder into two buckets:
+## 4. Output Template
 
-### Bucket A — Core Stops (80% of reviewer time)
-Order stops **top-down by risk and mental-model dependency** (skip absent layers):
-1. **Contracts & boundaries:** Public/internal routes, auth/authz middleware, input schemas, and
-   external API/webhook contracts.
-2. **Data, state & concurrency:** Migrations, schema/index changes, transactions, idempotency,
-   locking, and state-transition guards.
-3. **Core domain & failure paths:** Business rules, edge cases, external I/O timeouts/retries, and
-   compensating cleanup/rollback logic.
-4. **Integration, UI & bootstrap wiring:** App/server composition, background jobs, and cross-module
-   glue.
-
-### Bucket B — Low-Risk / Skim Table (20% of reviewer time)
-Move mechanical, repetitive, or auto-generated diffs out of the main stops into a compact table:
-- Thin pass-through controllers/routers, type re-exports, pure renames/formatting
-- Auto-generated artifacts (OpenAPI YAML, Drizzle `snapshot.json`, lockfiles)
-- Unit/integration tests (summarize *what contracts they prove* and link the file)
-- Documentation and work-tracking updates
-
-## 4. Writing Rules
-
-- **Intent over narration:** State the *behavioral delta* (before vs. after), *why* this design was
-  chosen over rejected alternatives, and what is explicitly *out of scope*. Never narrate code
-  line-by-line ("imports X, calls Y, returns Z").
-- **Targeted "what to verify" prompts:** Every Core Stop must link exact file/line ranges and give
-  1–2 sharp questions or invariants for the human to verify (e.g., *"Confirm `WHERE` scopes by both
-  `id` and `workspaceId`"* or *"Verify `event_id` insert rolls back if the handler throws"*).
-- **Counter same-session confirmation bias:** When writing a guide for code authored in the same
-  session, switch to an adversarial reviewer mindset. Actively identify 1–3 realistic assumptions,
-  cross-service couplings, or edge cases that could fail in production and surface them under
-  **Judgment Calls** rather than presenting the diff as flawless.
-- **Honest verification:** Separate (a) **Observed automated checks** (exact commands + counts),
-  (b) **Reproducible manual steps** (if UI, deploy, or live integration is involved), and
-  (c) **Explicit coverage gaps** (what tests could *not* prove—e.g., live third-party behavior,
-  populated-table migrations, multi-replica races).
-- **Operational flags upfront:** Surface new env vars/secrets, DB migrations, external dashboard
-  settings, breaking contract changes, and rollback caveats at the top—never bury them at the end.
-
-## 5. Output Template
-
-Adapt sections to the chosen tier (drop omitted sections cleanly rather than leaving empty stubs).
-Keep Mermaid labels quoted when they contain special characters and avoid HTML tags.
+Drop sections that don't apply rather than leaving empty stubs. Quote Mermaid node labels with special characters and avoid HTML tags.
 
 ````markdown
-# Review Guide — <Feature / Slice Name> (`<branch>`)
+# Review Guide — <Feature / Slice> (`<branch>`)
 
-> **TL;DR**
-> - **Behavioral delta:** <1–2 sentences on what changes for users/callers and why>
-> - **Branch & size:** `<branch>` (`<head-sha>`) on `<base>` · <N> commits · ~<N> core LOC (+<N> generated/tests) · **Tier:** Small | Standard | High-Risk
-> - **Out of scope:** <Explicitly name deferred work so reviewers do not flag missing pieces>
-> - **Verification snapshot:** <Exact passing checks + test count, or what is pending>
+- **Change:** <1 sentence: user/API delta> · **Out of scope:** <deferred items>
+- **Diff:** `<branch>` (`<sha>`) on `<base>` · <N> commits · ~<N> core LOC · **Tier:** Small | Standard | High-Risk
+- **Deploy flags:** *(only if applicable)* <migrations, secrets, external settings, breaking changes>
+- **Checks:** <1-line passing summary> · **Gaps:** <what tests did not prove>
 
-> **Pre-Deploy & Operational Flags** *(High-Risk or whenever applicable)*
-> - **Migrations:** <None, or exact migration file + apply order>
-> - **Config / Secrets:** <New env vars or external service settings>
-> - **Breaking changes & rollback:** <Backward compatibility + safe revert notes>
-
-## Mental Model *(Standard if ≥ 3 layers; mandatory for High-Risk)*
+## Flow *(High-Risk or ≥ 3 layers; ≤ 6 nodes)*
 
 ```mermaid
 flowchart LR
-  Caller["Entry"] --> Guard["Auth / Validation"] --> Core["Core State / TX"] --> Result["Response"]
+  In["Entry"] --> Guard["Auth / Validate"] --> Core["TX / External I/O"] --> Out["Response"]
 ```
 
-*(1-line note on the critical failure/rollback path if not shown in the diagram.)*
+## Where to Spend Your Time (~<N> min)
 
-## Core Walkthrough (~<N> min)
+1. **<Risk Area>** — [`file.ts` (L10-L45)](file:///abs/path/to/file.ts#L10-L45)
+   - <1-line intent / invariant>
+   - **Check:** <1 sharp falsifiable question on bug class, tenancy, or rollback>
 
-### 1. <Highest-Risk Area — e.g., Auth & Request Boundary>
-- [`file.ts` (L10–L45)](file:///abs/path/to/file.ts#L10-L45) — <Why this exists + key invariant>.
-- **What to verify:** <Specific bug class, security boundary, or edge case to check>.
-- **Trade-off / rejected alternative:** *(include only when non-obvious)* <Why X over Y>.
+2. **<Next Risk Area>** — [`file2.ts` (L20-L60)](file:///abs/path/to/file2.ts#L20-L60)
+   - <1-line intent / invariant>
+   - **Check:** <1 sharp falsifiable question>
 
-### 2. <Next Risk Area — e.g., State Transition & Persistence>
-- [`repo.ts` (L15–L40)](file:///abs/path/to/repo.ts#L15-L40) — <Key invariant>.
-- **What to verify:** <Specific concurrency, tenancy, or rollback check>.
+## Decisions to Sanity-Check *(Standard & High-Risk)*
 
-## Judgment Calls for Reviewer *(omit only for trivial Small diffs)*
+- **<Trade-off / assumption>** ([`file.ts` (L30)](file:///abs/path/to/file.ts#L30)): <1–2 lines on risk and whether to keep or tighten>.
 
-1. **<Decision or assumption>** ([`file.ts` (L20–L30)](file:///abs/path/to/file.ts#L20-L30)): <Concrete risk/trade-off and whether to keep as-is or tighten>.
+## Skip / Skim *(Standard & High-Risk)*
 
-## Low-Risk / Skim Files *(Standard & High-Risk)*
-
-| Area | Files | Why low-risk / what it covers |
+| Bucket | Files | Summary |
 | --- | --- | --- |
-| Generated | `openapi.yaml`, `snapshot.json` | Auto-generated from Zod/Drizzle; verified via CI check |
-| Tests | `feature.test.ts` | Covers `<key scenarios>` on real DB |
-| Docs | `plan.md`, `schema.dbml` | Syncs documented state and contracts |
-
-## Verification & Coverage Gaps
-
-- **Observed automated checks:**
-  - `<exact command>` — passed (`<exact count/output>`)
-  - `<unrun or blocked command>` — **not run** (`<reason>`)
-- **Manual verification (if applicable):** `<Reproducible steps or "None — fully covered by integration tests">`
-- **Coverage gaps:** `<Honest list of what automated tests do not verify (e.g., live third-party API, multi-replica contention, populated-DB migration)>`
-
-## Change-Specific Checklist
-
-- [ ] <Concrete, falsifiable check tied directly to this diff's highest-risk invariant>
-- [ ] <Concrete check on error handling, tenant scoping, or rollback path>
-- [ ] <Concrete check on contract/spec/migration alignment>
+| Wiring | `routes.ts`, `controller.ts` | Standard Express 5 + Zod glue |
+| Generated | `openapi.yaml` | Regenerated; `openapi:check` green |
+| Tests & Docs | `*.test.ts`, `plan.md` | Covers `<key invariants>` on PGlite |
 ````
 
-## 6. Anti-Patterns (Never Do These)
+## 5. Anti-Patterns
 
-- **Alphabetical file dumps:** Listing files in `git diff` order instead of risk-first reading order.
-- **Line-by-line narration:** Translating syntax into English instead of explaining intent, invariants,
-  and failure modes.
-- **Generic checklists:** Writing *"Code is clean"*, *"Follows best practices"*, or *"Tests exist"*
-  instead of checks that could actually fail on this specific diff.
-- **Fabricated or implied verification:** Reporting checks as passing when they were not run on the
-  current `HEAD`, or hiding skipped/blocked checks.
-- **Advocacy / confirmation bias:** Treating your own code as already proven instead of highlighting
-  assumptions, unexercised failure modes, and real judgment calls for the human reviewer.
-- **Hotspot dilution:** Mixing generated specs, lockfiles, snapshots, or thin boilerplate into the
-  Core Walkthrough stops.
+- Alphabetical file dumps or line-by-line code narration
+- Restating the same invariants in TL;DR, walkthrough, and a separate checklist
+- Walls of text (multi-sentence bullets, full CIDR/flag lists, per-command check tables)
+- Mixing generated specs, lockfiles, or thin boilerplate into Focus Stops
+- Claiming checks that were not run on `HEAD`, or hiding coverage gaps
