@@ -8,7 +8,8 @@ description: "Use after implementing a feature or when given a branch, diff, or 
 Produce a fast, high-leverage review guide designed for a **human owner/architect** reviewing
 AI-implemented code. Do **not** ask the human to re-verify line-level mechanics that tests, linters,
 and the `reviewer` agent already checked—focus strictly on **behavior, limits, production risks,
-security boundaries, and irreversible decisions**.
+security boundaries, and irreversible decisions**, using compact diagrams to make core flows instant
+to grasp.
 
 ## 1. Ground Truth First
 
@@ -20,23 +21,23 @@ Inspect primary sources directly before writing—never draft from memory:
 
 ## 2. Adaptive Size & Line Budget
 
-| Tier | Criteria | Max Length & Shape |
+| Tier | Criteria | Shape |
 | --- | --- | --- |
 | **Small** | ≤ ~100 LOC, single concern, low risk | ≤ ~25 lines: **Snapshot** + **Behavior & Key Choices** |
-| **Standard** | ~100–400 LOC, multi-layer, no migrations/security boundaries | ≤ ~50 lines: **Snapshot** + **Behavior & Flow** + **Decisions & Risks** + **File Map** |
-| **High-Risk** | > ~400 LOC or touches auth/tenancy, migrations, concurrency, external I/O, or contracts | ≤ ~75 lines: **Snapshot** (with Deploy flags) + compact **Flow** (≤ 6 nodes) + **Decisions & Production Risks** + **Untested Boundaries** + **File Map** |
+| **Standard** | ~100–400 LOC, multi-layer, no migrations/security boundaries | **Snapshot** + **Core Flows (1–2 Mermaid diagrams)** + **Decisions & Risks** + **File Map** |
+| **High-Risk** | > ~400 LOC or touches auth/tenancy, migrations, concurrency, external I/O, or contracts | **Snapshot** (with Deploy flags) + **Core Flows (compact Mermaid diagram per major workflow)** + **Decisions & Production Risks** + **Untested Boundaries** + **File Map** |
 
-## 3. Human-Leverage Rules
+## 3. Human-Leverage & Visual Flow Rules
 
+- **Visualize every core flow:** For Standard and High-Risk changes, include a compact Mermaid diagram (`flowchart LR` or `sequenceDiagram`, ≤ 8 nodes each) for each major workflow (e.g., Create, Retry/Delete, Webhook) showing auth/tenancy gates, state transitions, external I/O, and rollback paths. Diagrams replace prose narration.
 - **Skip mechanical code checks:** Never tell the human to verify `WHERE` clauses, error-code mappings, `finally` cleanups, or Zod bounds that automated tests and the `reviewer` agent already proved.
-- **Lead with decisions & thresholds:** Surface every magic number, limit, timeout, storage strategy, or contract choice (e.g., `10 MB`, `5s`, `memoryStorage`, sync vs. async) so the human can quickly approve or challenge it.
+- **Lead with decisions & thresholds:** Surface every magic number, limit, timeout, storage strategy, or contract choice (e.g., `10 MB`, `10s`, `diskStorage`, sync vs. async) so the human can quickly approve or challenge it.
 - **Think like production ops (adversarial mindset):** Ask what breaks under real load, constrained RAM/CPU, hostile input, slow third parties, or multi-instance deploys—especially where tests use mocks.
 - **Zero repetition & short bullets:** 1–2 lines per bullet. One-line summary for passing automated checks; never add a separate bottom checklist.
-- **Link, don't narrate:** Attach clickable `file://` links only to the exact decision points or risky boundaries so the human can jump straight there if they care.
 
 ## 4. Output Template
 
-Drop sections that don't apply. Quote Mermaid labels containing special characters and avoid HTML tags.
+Drop sections that don't apply. Quote Mermaid node labels containing special characters and avoid HTML tags.
 
 ````markdown
 # Review Guide — <Feature / Slice> (`<branch>`)
@@ -46,11 +47,22 @@ Drop sections that don't apply. Quote Mermaid labels containing special characte
 - **Deploy flags:** *(only if applicable)* <migrations, secrets, external dashboard settings, rollback safety>
 - **Verified automatically:** <1-line passing summary (lint/typecheck/tests/reviewer)>
 
-## Flow *(High-Risk or ≥ 3 layers; ≤ 6 nodes)*
+## Core Flows *(Standard & High-Risk — 1 compact diagram per major workflow)*
+
+### <Workflow 1 — e.g., Create Flow>
 
 ```mermaid
 flowchart LR
   In["Entry"] --> Guard["Auth / Limits"] --> Core["DB / External I/O"] --> Out["Response"]
+```
+
+### <Workflow 2 — e.g., Retry / Delete Flow>
+
+```mermaid
+sequenceDiagram
+  Client->>API: Request
+  API->>DB: Lock / Update
+  API->>Upstream: External Call
 ```
 
 ## Decisions & Production Risks *(Where your judgment matters)*
@@ -75,5 +87,5 @@ flowchart LR
 
 - Asking the human to re-verify unit-tested code mechanics ("Check that `X` returns `413`", "Check that `finally` cleans up")
 - Alphabetical file dumps, line-by-line narration, or redundant checklists
+- Explaining multi-step workflows in walls of text when a 5-node Mermaid diagram shows it in 3 seconds
 - Hiding operational risks (RAM/OOM, timeouts, third-party limits) behind "all tests pass"
-- Walls of text or repeating the same facts across multiple sections
