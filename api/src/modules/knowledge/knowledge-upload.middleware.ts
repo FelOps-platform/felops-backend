@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { unlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import type { NextFunction, Request, Response } from 'express';
 import multer from 'multer';
 import {
@@ -8,7 +11,12 @@ import {
 import { MAX_KNOWLEDGE_FILE_BYTES } from './knowledge.constants.js';
 
 const uploadSingleFile = multer({
-  storage: multer.memoryStorage(),
+  storage: multer.diskStorage({
+    destination: tmpdir(),
+    filename: (_req, _file, cb) => {
+      cb(null, `felops-knowledge-${randomUUID()}`);
+    },
+  }),
   limits: {
     fileSize: MAX_KNOWLEDGE_FILE_BYTES,
     files: 1,
@@ -23,6 +31,16 @@ export function conditionalKnowledgeUpload(req: Request, res: Response, next: Ne
   }
 
   uploadSingleFile(req, res, (err: unknown) => {
+    // Ensure temp disk files are always removed even if downstream validation or request fails.
+    const cleanupUploadedTempFile = () => {
+      const filePath = req.file?.path;
+      if (filePath) {
+        void unlink(filePath).catch(() => undefined);
+      }
+    };
+    res.once('finish', cleanupUploadedTempFile);
+    res.once('close', cleanupUploadedTempFile);
+
     if (!err) {
       next();
       return;

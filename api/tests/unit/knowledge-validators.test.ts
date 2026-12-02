@@ -1,4 +1,7 @@
 import { lookup } from 'node:dns/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { UnprocessableEntityError } from '@/errors/app-error.js';
 import { validateAndHashKnowledgeFile } from '@/modules/knowledge/knowledge-file.validator.js';
@@ -155,8 +158,8 @@ describe('knowledge-url.validator', () => {
 });
 
 describe('knowledge-file.validator', () => {
-  it('validates PDF, DOCX, and UTF-8 TXT buffers by magic bytes and rejects empty or spoofed files', () => {
-    const pdf = validateAndHashKnowledgeFile({
+  it('validates PDF, DOCX, and UTF-8 TXT buffers by magic bytes and rejects empty or spoofed files', async () => {
+    const pdf = await validateAndHashKnowledgeFile({
       buffer: Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n'),
       originalName: 'guide.pdf',
     });
@@ -164,7 +167,7 @@ describe('knowledge-file.validator', () => {
     expect(pdf.contentType).toBe('application/pdf');
     expect(pdf.contentHash).toHaveLength(64);
 
-    const docx = validateAndHashKnowledgeFile({
+    const docx = await validateAndHashKnowledgeFile({
       buffer: Buffer.concat([
         Buffer.from([0x50, 0x4b, 0x03, 0x04]),
         Buffer.from('[Content_Types].xml...word/document.xml'),
@@ -173,57 +176,77 @@ describe('knowledge-file.validator', () => {
     });
     expect(docx.fileType).toBe('docx');
 
-    const txt = validateAndHashKnowledgeFile({
+    const txt = await validateAndHashKnowledgeFile({
       buffer: Buffer.from('Hello FelOps — UTF-8 text!\nLine 2.'),
       originalName: 'notes.txt',
     });
     expect(txt.fileType).toBe('txt');
 
     // Empty file -> empty_file
-    expect(() => validateAndHashKnowledgeFile({ buffer: Buffer.alloc(0) })).toThrow(
-      expect.objectContaining({
-        statusCode: 422,
-        details: [{ field: 'file', code: 'empty_file' }],
-      }),
-    );
+    await expect(validateAndHashKnowledgeFile({ buffer: Buffer.alloc(0) })).rejects.toMatchObject({
+      statusCode: 422,
+      details: [{ field: 'file', code: 'empty_file' }],
+    });
 
     // Plain text spoofed as .pdf -> unsupported_file_type
-    expect(() =>
+    await expect(
       validateAndHashKnowledgeFile({
         buffer: Buffer.from('not actually a pdf'),
         originalName: 'spoof.pdf',
       }),
-    ).toThrow(
-      expect.objectContaining({
-        statusCode: 422,
-        details: [{ field: 'file', code: 'unsupported_file_type' }],
-      }),
-    );
+    ).rejects.toMatchObject({
+      statusCode: 422,
+      details: [{ field: 'file', code: 'unsupported_file_type' }],
+    });
 
     // Generic ZIP without DOCX OOXML markers -> unsupported_file_type
-    expect(() =>
+    await expect(
       validateAndHashKnowledgeFile({
         buffer: Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('random.bin')]),
         originalName: 'archive.docx',
       }),
-    ).toThrow(
-      expect.objectContaining({
-        statusCode: 422,
-        details: [{ field: 'file', code: 'unsupported_file_type' }],
-      }),
-    );
+    ).rejects.toMatchObject({
+      statusCode: 422,
+      details: [{ field: 'file', code: 'unsupported_file_type' }],
+    });
 
     // Invalid UTF-8 binary bytes -> unsupported_file_type
-    expect(() =>
+    await expect(
       validateAndHashKnowledgeFile({
         buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
         originalName: 'image.txt',
       }),
-    ).toThrow(
-      expect.objectContaining({
-        statusCode: 422,
-        details: [{ field: 'file', code: 'unsupported_file_type' }],
-      }),
-    );
+    ).rejects.toMatchObject({
+      statusCode: 422,
+      details: [{ field: 'file', code: 'unsupported_file_type' }],
+    });
+  });
+
+  it('streams validation from disk across 64 KB chunk boundaries', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'felops-validator-'));
+    try {
+      const filePath = join(dir, 'boundary.docx');
+      // Place [Content_Types].xml right across the 64 KB stream chunk boundary.
+      const padding = Buffer.alloc(64 * 1024 - 8, 0x41);
+      const docxBytes = Buffer.concat([
+        Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+        padding,
+        Buffer.from('[Content_Types].xml...word/document.xml'),
+      ]);
+      await writeFile(filePath, docxBytes);
+
+      const fromDisk = await validateAndHashKnowledgeFile({
+        filePath,
+        originalName: 'boundary.docx',
+      });
+      const fromBuffer = await validateAndHashKnowledgeFile({
+        buffer: docxBytes,
+        originalName: 'boundary.docx',
+      });
+
+      expect(fromDisk).toEqual(fromBuffer);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

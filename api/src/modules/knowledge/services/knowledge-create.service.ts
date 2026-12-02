@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { unlink } from 'node:fs/promises';
 import { getLogger } from '../../../config/logger.js';
 import { ConflictError } from '../../../errors/app-error.js';
 import { extractPgCode, PG_ERROR_CODES } from '../../../errors/error-normalizer.js';
@@ -38,7 +39,7 @@ export type CreateKnowledgeSourceInput =
       name: string;
       description: string | null;
       file: {
-        buffer: Buffer;
+        filePath: string;
         originalName?: string;
       };
       declaredType?: KnowledgeFileType;
@@ -111,65 +112,69 @@ async function createUrlKnowledgeSource(
 async function createFileKnowledgeSource(
   input: Extract<CreateKnowledgeSourceInput, { kind: 'file' }>,
 ): Promise<KnowledgeSourceSummaryDto> {
-  const { fileType, contentType, contentHash } = validateAndHashKnowledgeFile({
-    buffer: input.file.buffer,
-    originalName: input.file.originalName,
-    declaredType: input.declaredType,
-  });
-
-  const existing = await findKnowledgeSourceByHash({
-    workspaceId: input.workspaceId,
-    contentHash,
-  });
-  if (existing) {
-    throw duplicateSourceError(existing);
-  }
-
-  const storageKey = `workspaces/${input.workspaceId}/knowledge/${randomUUID()}.${fileType}`;
-  await putObject({ key: storageKey, body: input.file.buffer });
-
-  let created: KnowledgeSourceRecord;
   try {
-    created = await insertKnowledgeSource({
+    const { fileType, contentType, contentHash } = await validateAndHashKnowledgeFile({
+      filePath: input.file.filePath,
+      originalName: input.file.originalName,
+      declaredType: input.declaredType,
+    });
+
+    const existing = await findKnowledgeSourceByHash({
       workspaceId: input.workspaceId,
-      sourceType: 'file',
       contentHash,
-      name: input.name,
-      description: input.description,
-      url: null,
-      fileType,
-      storageKey,
-      storageContentType: contentType,
-      createdBy: input.userId,
     });
-  } catch (err) {
-    await cleanupUploadedBlob(input.workspaceId, storageKey);
-    if (extractPgCode(err) === PG_ERROR_CODES.UNIQUE_VIOLATION) {
-      throw await buildDuplicateConflictAfterRace(input.workspaceId, contentHash, err);
+    if (existing) {
+      throw duplicateSourceError(existing);
     }
-    throw err;
-  }
 
-  try {
-    const signedUrl = await createPresignedDownloadUrl({
-      key: storageKey,
-      expiresInSeconds: SIGNED_DOWNLOAD_URL_TTL_SECONDS,
-    });
-    await dispatchKnowledgeSource({
-      workspaceId: input.workspaceId,
-      sourceId: created.id,
-      type: fileType,
-      ref: signedUrl,
-      name: created.name,
-      description: created.description,
-    });
-  } catch (err) {
-    await cleanupFailedCreateRow({ workspaceId: input.workspaceId, sourceId: created.id });
-    await cleanupUploadedBlob(input.workspaceId, storageKey);
-    throw err;
-  }
+    const storageKey = `workspaces/${input.workspaceId}/knowledge/${randomUUID()}.${fileType}`;
+    await putObject({ key: storageKey, filePath: input.file.filePath });
 
-  return toKnowledgeSourceSummaryDto({ ...created, assignedAgentsCount: 0 });
+    let created: KnowledgeSourceRecord;
+    try {
+      created = await insertKnowledgeSource({
+        workspaceId: input.workspaceId,
+        sourceType: 'file',
+        contentHash,
+        name: input.name,
+        description: input.description,
+        url: null,
+        fileType,
+        storageKey,
+        storageContentType: contentType,
+        createdBy: input.userId,
+      });
+    } catch (err) {
+      await cleanupUploadedBlob(input.workspaceId, storageKey);
+      if (extractPgCode(err) === PG_ERROR_CODES.UNIQUE_VIOLATION) {
+        throw await buildDuplicateConflictAfterRace(input.workspaceId, contentHash, err);
+      }
+      throw err;
+    }
+
+    try {
+      const signedUrl = await createPresignedDownloadUrl({
+        key: storageKey,
+        expiresInSeconds: SIGNED_DOWNLOAD_URL_TTL_SECONDS,
+      });
+      await dispatchKnowledgeSource({
+        workspaceId: input.workspaceId,
+        sourceId: created.id,
+        type: fileType,
+        ref: signedUrl,
+        name: created.name,
+        description: created.description,
+      });
+    } catch (err) {
+      await cleanupFailedCreateRow({ workspaceId: input.workspaceId, sourceId: created.id });
+      await cleanupUploadedBlob(input.workspaceId, storageKey);
+      throw err;
+    }
+
+    return toKnowledgeSourceSummaryDto({ ...created, assignedAgentsCount: 0 });
+  } finally {
+    await unlink(input.file.filePath).catch(() => undefined);
+  }
 }
 
 async function buildDuplicateConflictAfterRace(
