@@ -54,7 +54,7 @@ export async function assertUrlReachable(normalizedUrl: string): Promise<void> {
 
   for (let redirects = 0; redirects <= URL_PROBE_MAX_REDIRECTS; redirects += 1) {
     const parsed = parseAllowedHttpUrl(currentUrl);
-    await assertPublicHost(parsed.hostname);
+    await assertPublicHost(parsed.hostname, signal);
 
     let response: Response;
     try {
@@ -125,9 +125,13 @@ function parseAllowedHttpUrl(rawUrl: string): URL {
   return parsed;
 }
 
-async function assertPublicHost(rawHostname: string): Promise<void> {
-  const hostname = rawHostname.replace(/^\[|\]$/g, '').toLowerCase();
+async function assertPublicHost(rawHostname: string, signal: AbortSignal): Promise<void> {
+  const hostname = rawHostname
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.+$/, '')
+    .toLowerCase();
   if (
+    !hostname ||
     hostname === 'localhost' ||
     hostname.endsWith('.localhost') ||
     hostname.endsWith('.local') ||
@@ -145,7 +149,7 @@ async function assertPublicHost(rawHostname: string): Promise<void> {
 
   let records: Array<{ address: string }>;
   try {
-    records = await lookup(hostname, { all: true, verbatim: true });
+    records = await raceWithAbort(lookup(hostname, { all: true, verbatim: true }), signal);
   } catch (err) {
     throw urlUnreachableError(err);
   }
@@ -157,6 +161,27 @@ async function assertPublicHost(rawHostname: string): Promise<void> {
   for (const record of records) {
     if (isBlockedIpAddress(record.address)) {
       throw urlNotAllowedError();
+    }
+  }
+}
+
+async function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+  }
+
+  let onAbort: (() => void) | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+        signal.addEventListener('abort', onAbort, { once: true });
+      }),
+    ]);
+  } finally {
+    if (onAbort) {
+      signal.removeEventListener('abort', onAbort);
     }
   }
 }
@@ -212,9 +237,9 @@ function isBlockedIpv6(ip: string): boolean {
 
   const [h0, h1, h2, h3, h4, h5, h6, h7] = normalized;
 
-  // :: (unspecified) and ::1 (loopback)
-  if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0 && h6 === 0) {
-    return h7 === 0 || h7 === 1;
+  // ::/96 (unspecified, ::1 loopback, and deprecated IPv4-compatible IPv6)
+  if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) {
+    return true;
   }
 
   // ::ffff:0:0/96 (IPv4-mapped IPv6)
@@ -223,21 +248,38 @@ function isBlockedIpv6(ip: string): boolean {
     return isBlockedIpv4(ipv4);
   }
 
+  // ::ffff:0:0:0/96 (IPv4-translated IPv6)
+  if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0xffff && h5 === 0) {
+    return true;
+  }
+
+  // 64:ff9b::/96 (NAT64 well-known) and 64:ff9b:1::/48 (NAT64 local-use)
+  if (h0 === 0x0064 && h1 === 0xff9b) {
+    if ((h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) || h2 === 0x0001) {
+      return true;
+    }
+  }
+
   // 100::/64 (discard-only)
   if (h0 === 0x0100 && h1 === 0 && h2 === 0 && h3 === 0) {
     return true;
   }
 
-  // 2001:db8::/32 (documentation)
-  if (h0 === 0x2001 && h1 === 0x0db8) {
+  // 2001::/32 (Teredo) and 2001:db8::/32 (documentation)
+  if (h0 === 0x2001 && (h1 === 0 || h1 === 0x0db8)) {
     return true;
   }
 
-  // fc00::/7 (unique local), fe80::/10 (link-local), ff00::/8 (multicast)
+  // 2002::/16 (6to4 tunneling; embeds IPv4)
+  if (h0 === 0x2002) {
+    return true;
+  }
+
+  // fc00::/7 (unique local), fe80::/10 (link-local), fec0::/10 (deprecated site-local), ff00::/8 (multicast)
   if ((h0 & 0xfe00) === 0xfc00) {
     return true;
   }
-  if ((h0 & 0xffc0) === 0xfe80) {
+  if ((h0 & 0xffc0) === 0xfe80 || (h0 & 0xffc0) === 0xfec0) {
     return true;
   }
   if ((h0 & 0xff00) === 0xff00) {

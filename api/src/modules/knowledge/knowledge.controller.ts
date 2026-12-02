@@ -39,20 +39,15 @@ export async function createKnowledgeSourceHandler(req: Request, res: Response):
     res,
   );
   const uploadedFile = req.file;
+  const targetUrl = body.url;
   const description = body.description || null;
 
-  if (uploadedFile && body.url) {
+  if (uploadedFile && targetUrl) {
     throw new UnprocessableEntityError(
       'Provide either a file or a url, not both',
       'VALIDATION_ERROR',
       [{ field: 'file', code: 'custom' }],
     );
-  }
-
-  if (!uploadedFile && !body.url) {
-    throw new UnprocessableEntityError('Either a file or a url is required', 'VALIDATION_ERROR', [
-      { field: 'url', code: 'custom' },
-    ]);
   }
 
   if (uploadedFile) {
@@ -80,6 +75,12 @@ export async function createKnowledgeSourceHandler(req: Request, res: Response):
     return;
   }
 
+  if (!targetUrl) {
+    throw new UnprocessableEntityError('Either a file or a url is required', 'VALIDATION_ERROR', [
+      { field: 'url', code: 'custom' },
+    ]);
+  }
+
   if (body.type && body.type !== 'url') {
     throw new UnprocessableEntityError('URL sources must use type url', 'VALIDATION_ERROR', [
       { field: 'type', code: 'invalid_value' },
@@ -92,7 +93,7 @@ export async function createKnowledgeSourceHandler(req: Request, res: Response):
     workspaceId: params.workspaceId,
     name: body.name,
     description,
-    url: body.url!,
+    url: targetUrl,
   });
   res.status(202).json({ data: source });
 }

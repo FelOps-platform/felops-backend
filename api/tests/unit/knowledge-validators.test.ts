@@ -60,9 +60,17 @@ describe('knowledge-url.validator', () => {
       '0.0.0.0',
       '::1',
       '::',
+      '::127.0.0.1',
+      '::169.254.169.254',
+      '::ffff:0:127.0.0.1',
+      '64:ff9b::169.254.169.254',
+      '64:ff9b:1::1',
+      '2002:7f00:1::1',
+      '2001::1',
       'fc00::1',
       'fd12:3456::1',
       'fe80::1',
+      'fec0::1',
       '::ffff:127.0.0.1',
       '::ffff:169.254.169.254',
     ]) {
@@ -119,7 +127,20 @@ describe('knowledge-url.validator', () => {
     });
   });
 
-  it('maps fetch timeout / abort errors to url_unreachable', async () => {
+  it('maps fetch timeout / abort errors to url_unreachable and blocks trailing-dot internal hosts', async () => {
+    await expect(assertUrlReachable('http://localhost./secret')).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'VALIDATION_ERROR',
+      details: [{ field: 'url', code: 'url_not_allowed' }],
+    });
+    await expect(
+      assertUrlReachable('http://metadata.google.internal./computeMetadata/v1/'),
+    ).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'VALIDATION_ERROR',
+      details: [{ field: 'url', code: 'url_not_allowed' }],
+    });
+
     vi.mocked(lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
     vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(
       new DOMException('Timed out', 'TimeoutError'),
