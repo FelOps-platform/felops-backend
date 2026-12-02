@@ -1151,6 +1151,108 @@ paths:
         "413": *a2
         "422": *a4
         "500": *a3
+    post:
+      tags:
+        - Knowledge
+      summary: Create a workspace knowledge source
+      description: Creates a workspace knowledge source from a public website URL (application/json or
+        multipart/form-data) or an uploaded PDF, DOCX, or TXT file up to 10 MB
+        (multipart/form-data). Deduplicates by content hash per workspace and queues asynchronous
+        ingestion in the AI Service.
+      operationId: createKnowledgeSource
+      security:
+        - userAccessToken: []
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateKnowledgeUrlRequest"
+            example:
+              name: Help Center FAQ
+              description: Customer support FAQ articles
+              url: https://example.com/faq
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/CreateKnowledgeMultipartRequest"
+      responses:
+        "202":
+          description: Knowledge source accepted for asynchronous ingestion
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeSourceSummaryResponse"
+              example:
+                data:
+                  id: 102
+                  name: Help Center FAQ
+                  description: Customer support FAQ articles
+                  type: url
+                  availability: processing
+                  assignedAgentsCount: 0
+                  createdAt: 2026-11-29T12:10:00.000Z
+                  updatedAt: 2026-11-29T12:10:00.000Z
+        "400": *a1
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          description: Resource not found or caller lacks access
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: NOT_FOUND
+                  details:
+                    - resource: workspace
+        "409":
+          description: A knowledge source with the same content already exists in this workspace
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: DUPLICATE_SOURCE
+                  details:
+                    - sourceId: 101
+                      name: Return Policy
+                      availability: ready
+        "413": *a2
+        "422": *a4
+        "500": *a3
+        "502":
+          $ref: "#/components/responses/UpstreamInvalidResponse"
+        "503":
+          description: Upstream dependency unavailable; the request can be retried
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                aiServiceUnavailable:
+                  summary: AI Service is unavailable
+                  value:
+                    error:
+                      code: UPSTREAM_UNAVAILABLE
+                      details:
+                        - service: ai_service
+                storageUnavailable:
+                  summary: Object storage is unavailable
+                  value:
+                    error:
+                      code: UPSTREAM_UNAVAILABLE
+                      details:
+                        - service: storage
   /workspaces/{workspaceId}/knowledge/{sourceId}:
     get:
       tags:
@@ -1442,6 +1544,7 @@ components:
           type: string
           enum:
             - invalid_type
+            - invalid_value
             - too_small
             - too_big
             - invalid_format
@@ -1449,8 +1552,12 @@ components:
             - custom
             - invalid_action
             - invalid_source
-          description: Validation issue code from Zod 4 or domain assignment checks (invalid_action,
-            invalid_source).
+            - url_not_allowed
+            - url_unreachable
+            - unsupported_file_type
+            - empty_file
+          description: Validation issue code from Zod 4 or domain checks (invalid_action, invalid_source,
+            url_not_allowed, url_unreachable, unsupported_file_type, empty_file).
           example: invalid_format
         params:
           type: object
@@ -2098,6 +2205,55 @@ components:
       required:
         - sourceIds
       additionalProperties: false
+    CreateKnowledgeUrlRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 1000
+        url:
+          type: string
+          minLength: 1
+          maxLength: 2048
+        type:
+          type: string
+          enum:
+            - url
+      required:
+        - name
+        - url
+      additionalProperties: false
+    CreateKnowledgeMultipartRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 1000
+        type:
+          type: string
+          enum:
+            - pdf
+            - docx
+            - txt
+            - url
+        url:
+          type: string
+          minLength: 1
+          maxLength: 2048
+        file:
+          type: string
+          format: binary
+          description: PDF, DOCX, or UTF-8 TXT file up to 10 MB
   responses:
     MalformedRequest:
       description: Malformed JSON body
