@@ -17,6 +17,12 @@ const BASE_ENV = {
   EMAILJS_PRIVATE_KEY: 'private_test_key',
   EMAILJS_TEMPLATE_VERIFICATION_ID: 'template_verification',
   EMAILJS_TEMPLATE_RESET_ID: 'template_reset',
+  AI_SERVICE_BASE_URL: 'https://ai.felops.dev/',
+  BACKEND_IDENTITY_TOKEN: 'e'.repeat(32),
+  AI_IDENTITY_TOKEN: 'f'.repeat(32),
+  CLOUDINARY_CLOUD_NAME: 'felops-cloud',
+  CLOUDINARY_API_KEY: 'cloudinary-key',
+  CLOUDINARY_API_SECRET: 'cloudinary-secret',
 } as const;
 
 describe('envSchema', () => {
@@ -45,5 +51,26 @@ describe('envSchema', () => {
 
     expect(() => envSchema.parse({ ...BASE_ENV, CORS_ORIGINS: '*' })).toThrow();
     expect(() => envSchema.parse({ ...BASE_ENV, CORS_ORIGINS: '   ' })).toThrow();
+  });
+
+  it('normalizes AI_SERVICE_BASE_URL and requires HTTP credentials only when AI_SERVICE_MODE=http', () => {
+    expect(envSchema.parse(BASE_ENV).AI_SERVICE_BASE_URL).toBe('https://ai.felops.dev');
+    expect(() =>
+      envSchema.parse({ ...BASE_ENV, AI_SERVICE_BASE_URL: 'ftp://ai.felops.dev' }),
+    ).toThrow();
+    expect(() =>
+      envSchema.parse({ ...BASE_ENV, AI_SERVICE_BASE_URL: 'https://ai.felops.dev?x=1' }),
+    ).toThrow();
+    expect(() =>
+      envSchema.parse({ ...BASE_ENV, AI_SERVICE_BASE_URL: 'https://ai.felops.dev#frag' }),
+    ).toThrow();
+
+    const { AI_SERVICE_BASE_URL: _url, BACKEND_IDENTITY_TOKEN: _tok, ...withoutAiHttp } = BASE_ENV;
+    expect(() => envSchema.parse(withoutAiHttp)).toThrow();
+
+    const mockParsed = envSchema.parse({ ...withoutAiHttp, AI_SERVICE_MODE: 'mock' });
+    expect(mockParsed.AI_SERVICE_MODE).toBe('mock');
+    expect(mockParsed.AI_SERVICE_BASE_URL).toBeUndefined();
+    expect(mockParsed.BACKEND_IDENTITY_TOKEN).toBeUndefined();
   });
 });

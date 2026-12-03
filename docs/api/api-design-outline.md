@@ -157,7 +157,7 @@ Auth uses `401 INVALID_CREDENTIALS`, `401 SESSION_EXPIRED`, and `403 EMAIL_NOT_V
 - Agent detail returns `assignedSources`. The knowledge assignment flow loads the paginated workspace knowledge list, marks rows from agent detail's assigned sources, and does not append duplicate assigned sources. Processing and Failed sources remain visible; existing non-ready assignments are locked.
 - Agent knowledge `PUT` accepts `{ "sourceIds": [...] }`, validates that every newly selected source belongs to the workspace and is ready, preserves non-ready assignments, and returns the final assigned sources. During creation, use the workspace knowledge list and keep selections locally.
 - Source types: PDF, DOCX, Plaintext (TXT), and Website URL.
-- API source fields: `name`, optional `description`, `type`, `availability`, `date`, and `assignedAgentsCount`. `type` is `pdf | docx | txt | url`; storage splits URL sources from file subtypes. Name and description belong to the workspace source.
+- API source summary fields (`GET /knowledge`, `POST /knowledge`, `POST /retry`): `id`, `name`, `description`, `type`, `availability`, `assignedAgentsCount`, `createdAt`, and `updatedAt`. `GET /knowledge/{source_id}` adds `url`, `errorMessage`, and `assignedAgents: [{ id, name }]`. `type` is `pdf | docx | txt | url`; storage splits URL sources from file subtypes. Name and description belong to the workspace source.
 - Availability: `ready | processing | failed`.
 - Assigning a source does not copy or re-ingest it.
 - Deleting a source purges its vectors before removing the source and its assignments. If the AI Service is unavailable, return `503 UPSTREAM_UNAVAILABLE` and keep the source.

@@ -28,6 +28,7 @@
   "dependencies": {
     "@infisical/sdk": "^5.0.2",
     "argon2": "^0.45.2",
+    "cloudinary": "^2.11.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^18.0.5",

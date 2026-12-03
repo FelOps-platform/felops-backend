@@ -2,12 +2,14 @@ import { createApp } from './app.js';
 import { closeDatabase, initDatabase } from './config/db.js';
 import { loadEnv } from './config/env.js';
 import { initLogger } from './config/logger.js';
+import { initObjectStorage } from './infra/storage/object-storage.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 async function start(): Promise<void> {
   const config = await loadEnv();
   const logger = initLogger(config);
+  initObjectStorage(config);
 
   process.on('unhandledRejection', (reason) => {
     logger.fatal({ err: reason }, 'Unhandled promise rejection');

@@ -38,6 +38,13 @@ const BASE_TEST_ENV = {
   EMAILJS_PRIVATE_KEY: 'private_test_key',
   EMAILJS_TEMPLATE_VERIFICATION_ID: 'template_verification',
   EMAILJS_TEMPLATE_RESET_ID: 'template_reset',
+  AI_SERVICE_MODE: 'http',
+  AI_SERVICE_BASE_URL: 'http://ai-service.test',
+  BACKEND_IDENTITY_TOKEN: 'test-backend-identity-token-32-chars-min!',
+  AI_IDENTITY_TOKEN: 'test-ai-identity-token-32-chars-minimum!!',
+  CLOUDINARY_CLOUD_NAME: 'test-cloud',
+  CLOUDINARY_API_KEY: 'test-cloudinary-key',
+  CLOUDINARY_API_SECRET: 'test-cloudinary-secret',
 } as const;
 
 export interface SentEmail {
