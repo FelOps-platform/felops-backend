@@ -180,7 +180,7 @@ When generating the detailed specs after implementation:
 - Group tags by resource, not by read/mutation workflow.
 - Define list, create, detail, patch, delete, and action subresources explicitly.
 - Attach only applicable common errors through reusable responses: include `400` (`MALFORMED_REQUEST`) and `413` (`PAYLOAD_TOO_LARGE`) only on operations that accept a request body (overriding `400`/`413` descriptions when an endpoint accepts `multipart/form-data` or a non-100 KB cap); bodyless `GET`/`DELETE`/action-`POST` operations include only `422` (when validating path/query params) and `500`, plus workflow-specific errors.
-- Keep `ErrorResponse.error.code` free of a hardcoded schema-level `example` so Apidog and other tools show each response's own error code example rather than a misleading default.
+- Keep `ErrorResponse.error.code` free of a hardcoded schema-level `example` so Apidog and other tools show each response's own error code example rather than a misleading default, and give each resource's `422` response an example referencing a real field from that endpoint.
 - Agent creation returns `201` after linking selected workspace sources. Source ingestion status is reported by the workspace knowledge endpoints, not by agent creation.
 - Keep AI Service endpoints in the AI Service contract, not in the Backend client spec.
 - Backend internal and webhook spec covers only `tools/call`, catalog pull, and AI webhooks.

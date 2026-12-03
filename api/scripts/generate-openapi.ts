@@ -93,6 +93,27 @@ function inlineErrorContent(code: string) {
   };
 }
 
+function validationErrorResponse(
+  field: string,
+  code: string,
+  description = 'Semantic or schema validation failure',
+) {
+  return {
+    description,
+    content: {
+      'application/json': {
+        schema: { $ref: '#/components/schemas/ErrorResponse' },
+        example: {
+          error: {
+            code: 'VALIDATION_ERROR',
+            details: [{ field, code }],
+          },
+        },
+      },
+    },
+  };
+}
+
 function multiErrorResponse(
   description: string,
   examples: Record<string, { summary: string; value: Record<string, unknown> }>,
@@ -622,6 +643,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
               content: inlineErrorContent('WORKSPACE_LIMIT_REACHED'),
             },
             ...commonErrors,
+            '422': validationErrorResponse('name', 'too_small'),
           },
         },
       },
@@ -639,7 +661,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             },
             '401': errorResponseRef('Unauthenticated'),
             '404': errorResponseRef('NotFound'),
-            '422': errorResponseRef('ValidationError'),
+            '422': validationErrorResponse('workspaceId', 'invalid_type'),
             '500': errorResponseRef('InternalError'),
           },
         },
@@ -689,7 +711,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             },
             '401': errorResponseRef('Unauthenticated'),
             '404': notFoundResponse('workspace'),
-            '422': errorResponseRef('ValidationError'),
+            '422': validationErrorResponse('limit', 'too_big'),
             '500': errorResponseRef('InternalError'),
           },
         },
@@ -717,6 +739,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             '404': notFoundResponse('workspace'),
             '409': duplicateNameResponse(),
             ...commonErrors,
+            '422': validationErrorResponse('name', 'too_small'),
           },
         },
       },
@@ -736,7 +759,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             },
             '401': errorResponseRef('Unauthenticated'),
             '404': workspaceOrAgentNotFound(),
-            '422': errorResponseRef('ValidationError'),
+            '422': validationErrorResponse('agentId', 'invalid_type'),
             '500': errorResponseRef('InternalError'),
           },
         },
@@ -761,6 +784,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             '404': workspaceOrAgentNotFound(),
             '409': duplicateNameResponse(),
             ...commonErrors,
+            '422': validationErrorResponse('name', 'too_small'),
           },
         },
         delete: {
@@ -775,7 +799,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             '204': { description: 'Agent deleted' },
             '401': errorResponseRef('Unauthenticated'),
             '404': workspaceOrAgentNotFound(),
-            '422': errorResponseRef('ValidationError'),
+            '422': validationErrorResponse('agentId', 'invalid_type'),
             '500': errorResponseRef('InternalError'),
           },
         },
@@ -812,6 +836,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             '401': errorResponseRef('Unauthenticated'),
             '404': workspaceOrAgentNotFound(),
             ...commonErrors,
+            '422': validationErrorResponse('toolKeys', 'invalid_type'),
           },
         },
       },
@@ -847,6 +872,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             '401': errorResponseRef('Unauthenticated'),
             '404': workspaceOrAgentNotFound(),
             ...commonErrors,
+            '422': validationErrorResponse('sourceIds', 'invalid_type'),
           },
         },
       },
@@ -906,7 +932,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             },
             '401': errorResponseRef('Unauthenticated'),
             '404': notFoundResponse('workspace'),
-            '422': errorResponseRef('ValidationError'),
+            '422': validationErrorResponse('type', 'invalid_value'),
             '500': errorResponseRef('InternalError'),
           },
         },
@@ -1061,7 +1087,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             },
             '401': errorResponseRef('Unauthenticated'),
             '404': workspaceOrKnowledgeSourceNotFound(),
-            '422': errorResponseRef('ValidationError'),
+            '422': validationErrorResponse('sourceId', 'invalid_type'),
             '500': errorResponseRef('InternalError'),
           },
         },
@@ -1077,7 +1103,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             '204': { description: 'Knowledge source deleted' },
             '401': errorResponseRef('Unauthenticated'),
             '404': workspaceOrKnowledgeSourceNotFound(),
-            '422': errorResponseRef('ValidationError'),
+            '422': validationErrorResponse('sourceId', 'invalid_type'),
             '500': errorResponseRef('InternalError'),
             '502': errorResponseRef('UpstreamInvalidResponse'),
             '503': knowledgeUpstreamUnavailable(['ai_service']),
@@ -1115,7 +1141,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
               description: 'Source is not in failed status',
               content: inlineErrorContent('SOURCE_NOT_FAILED'),
             },
-            '422': errorResponseRef('ValidationError'),
+            '422': validationErrorResponse('sourceId', 'invalid_type'),
             '500': errorResponseRef('InternalError'),
             '502': errorResponseRef('UpstreamInvalidResponse'),
             '503': knowledgeUpstreamUnavailable(['ai_service', 'storage']),
