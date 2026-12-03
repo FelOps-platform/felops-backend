@@ -555,7 +555,18 @@ paths:
                 error:
                   code: WORKSPACE_LIMIT_REACHED
         "413": *a2
-        "422": *a4
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: name
+                      code: too_small
         "500": *a3
   /workspaces/{workspaceId}:
     get:
@@ -592,7 +603,17 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "422":
-          $ref: "#/components/responses/ValidationError"
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: workspaceId
+                      code: invalid_type
         "500":
           $ref: "#/components/responses/InternalError"
   /workspaces/{workspaceId}/agents:
@@ -668,7 +689,17 @@ paths:
                   details:
                     - resource: workspace
         "422":
-          $ref: "#/components/responses/ValidationError"
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: limit
+                      code: too_big
         "500":
           $ref: "#/components/responses/InternalError"
     post:
@@ -735,7 +766,18 @@ paths:
                 error:
                   code: DUPLICATE_NAME
         "413": *a2
-        "422": *a4
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: name
+                      code: too_small
         "500": *a3
   /workspaces/{workspaceId}/agents/name-availability:
     get:
@@ -859,7 +901,17 @@ paths:
                       details:
                         - resource: agent
         "422":
-          $ref: "#/components/responses/ValidationError"
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: agentId
+                      code: invalid_type
         "500":
           $ref: "#/components/responses/InternalError"
     patch:
@@ -931,7 +983,18 @@ paths:
                 error:
                   code: DUPLICATE_NAME
         "413": *a2
-        "422": *a4
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: name
+                      code: too_small
         "500": *a3
     delete:
       tags:
@@ -985,7 +1048,17 @@ paths:
                       details:
                         - resource: agent
         "422":
-          $ref: "#/components/responses/ValidationError"
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: agentId
+                      code: invalid_type
         "500":
           $ref: "#/components/responses/InternalError"
   /workspaces/{workspaceId}/agents/{agentId}/actions:
@@ -1062,7 +1135,18 @@ paths:
                       details:
                         - resource: agent
         "413": *a2
-        "422": *a4
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: toolKeys
+                      code: invalid_type
         "500": *a3
   /workspaces/{workspaceId}/agents/{agentId}/knowledge:
     put:
@@ -1138,7 +1222,18 @@ paths:
                       details:
                         - resource: agent
         "413": *a2
-        "422": *a4
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: sourceIds
+                      code: invalid_type
         "500": *a3
   /workspaces/{workspaceId}/knowledge:
     get:
@@ -1236,7 +1331,17 @@ paths:
                   details:
                     - resource: workspace
         "422":
-          $ref: "#/components/responses/ValidationError"
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: type
+                      code: invalid_value
         "500":
           $ref: "#/components/responses/InternalError"
     post:
@@ -1469,7 +1574,17 @@ paths:
                       details:
                         - resource: knowledge_source
         "422":
-          $ref: "#/components/responses/ValidationError"
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: sourceId
+                      code: invalid_type
         "500":
           $ref: "#/components/responses/InternalError"
     delete:
@@ -1523,7 +1638,17 @@ paths:
                       details:
                         - resource: knowledge_source
         "422":
-          $ref: "#/components/responses/ValidationError"
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: sourceId
+                      code: invalid_type
         "500":
           $ref: "#/components/responses/InternalError"
         "502":
@@ -1618,7 +1743,17 @@ paths:
                 error:
                   code: SOURCE_NOT_FAILED
         "422":
-          $ref: "#/components/responses/ValidationError"
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: sourceId
+                      code: invalid_type
         "500":
           $ref: "#/components/responses/InternalError"
         "502":
