@@ -17,7 +17,6 @@ updates; IDs change when a page is recreated.
 | Channels | `api/channels` | `D3RzzZJW4IVx6nBwUf6D` | Planned | `docs/features/channels.md` |
 | Frontend guide | `frontend-guide` | `sBXdaq1HVGSvSJiqwiyR` | Implemented | `docs/development/frontend-integration.md` |
 | Browser & cookies | `frontend-guide/browser-cookies` | `r6a5eDWStyyevt6KHQm9` | Implemented | `docs/development/frontend-integration.md` |
-| Features | `features` | `aSlLBFosCsmSIYvi3Ejh` | Overview | `docs/features/*.md` |
 | AI Service contract | `ai-service-contract` | `mtFdVd9SH8AZxuFYy3HO` | Planned contract | `docs/ai-service-integration/ai-service-contract.md` |
 | Turns & agent config | `ai-service-contract/turns` | `eZa6NOOu1fv9x7vsebkc` | Planned contract | Contract §3 |
 | Tool execution | `ai-service-contract/tool-execution` | `T97B90AyZA1wMEnwYiqg` | Planned contract | Contract §4 |
