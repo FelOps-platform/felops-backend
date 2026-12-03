@@ -92,9 +92,11 @@ The rate-limit wrapper itself is covered by `api/tests/integration/app.test.ts`.
 
 The former `workspaces.service.test.ts` was removed because it duplicated the HTTP integration coverage for list/create/isolation/cap. Service-specific edge cases that cannot be observed over HTTP remain in `auth.service.test.ts`.
 
-## Deployed smoke test
+## Deployed smoke tests
 
-The automated suite is local and deterministic. A smoke test checks the deployed wiring: real database, real EmailJS delivery, real cookies, CORS, and the Origin guard.
+The automated suite is local and deterministic. Because offline PGlite tests mock external boundaries, any feature integrating live third-party services (EmailJS, Cloudinary, `felops-ai`, OAuth providers) should include a standalone `smoke:<feature>` script in `api/scripts/` to verify real Infisical secrets and live deployed wiring.
+
+To avoid retyping flags, copy `api/.env.smoke.example` to `api/.env.smoke` (gitignored) once and fill in `SMOKE_API_URL`, `SMOKE_ORIGIN`, `SMOKE_EMAIL`, `SMOKE_PASSWORD`, and optional `SMOKE_WORKSPACE_ID`. Both `smoke:auth` and `smoke:knowledge` load `api/.env.smoke` automatically, prompt interactively in a terminal if anything is missing, and accept CLI flags as overrides.
 
 The API is currently deployed at `https://felops-backend.onrender.com/api/v1`. There is no deployed frontend yet, so `--origin` must be an origin already present in the deployed `CORS_ORIGINS` (or a local origin you added for frontend development).
 
@@ -136,6 +138,17 @@ The script verifies:
 6. Sign-out returns `204` and the session can no longer refresh.
 
 It prints no tokens or cookies. Signup mode creates a real account; use a dedicated smoke inbox and prefer staging. Browser-only cookie behavior (third-party policy) still needs the frontend checklist in [Frontend integration and local development](frontend-integration.md).
+
+### Knowledge (`smoke:knowledge`)
+
+Verifies live Cloudinary private raw uploads/deletion (TXT, PDF, DOCX), duplicate rejection (`409`), SSRF rejection (`422`), public URL reachability, AI Service dispatch/purge, and ingestion status polling against a running server:
+
+```bash
+# Uses api/.env.smoke (defaults URL to http://localhost:3000)
+npm run smoke:knowledge --prefix api
+```
+
+It creates temporary TXT, PDF, DOCX, and URL sources, checks list/detail/polling responses, and deletes all created smoke sources on exit.
 
 ## What is not covered here
 

@@ -2,7 +2,7 @@
 
 Workspace Knowledge is the only source library for agents.
 
-> **Status:** Planned design. No API behavior is implemented unless source code proves otherwise.
+> **Status:** Implemented (`GET/POST /api/v1/workspaces/:workspaceId/knowledge`, `GET/DELETE /api/v1/workspaces/:workspaceId/knowledge/:sourceId`, `POST /api/v1/workspaces/:workspaceId/knowledge/:sourceId/retry`, and `POST /webhooks/ai` `ingestion.status`).
 
 Agent source assignments are configured in [Agents](agents.md).
 
@@ -33,7 +33,7 @@ Agent source assignments are configured in [Agents](agents.md).
 - **Flow:**
   1. The user selects a file upload or website URL.
   2. Files must be PDF, DOCX, or TXT up to 10 MB (sent via `multipart/form-data`).
-  3. A website URL must be publicly reachable (`http`/`https`, sent via `application/json` or `multipart/form-data`). The Backend normalizes the URL, blocks private/loopback IPs (SSRF protection), and performs a bounded reachability check (lightweight `GET`, up to 5 SSRF-checked redirects, 5-second total budget).
+  3. A website URL must be publicly reachable (`http`/`https`, sent via `application/json` or `multipart/form-data`). The Backend normalizes the URL, blocks private/loopback IPs (SSRF protection), and performs a bounded reachability check (lightweight `GET`, up to 5 SSRF-checked redirects, 10-second total budget).
   4. The user enters a source name and optional description.
   5. The frontend sends `POST /api/v1/workspaces/{workspace_id}/knowledge`.
   6. The Backend validates, hashes the content, and checks for a duplicate.
@@ -107,6 +107,8 @@ sequenceDiagram
 
 - Source versioning and bulk upload.
 - Scheduled website URL re-ingestion to avoid stale data after website updates.
+- Direct-to-object-storage uploads via Backend-issued presigned upload URLs (two-step upload + async verification/deduplication) if file size limits or upload concurrency grow beyond Backend streaming capacity.
+- Periodic object-storage garbage-collection job (or `pending_blob_deletions` outbox) to sweep unreferenced Cloudinary blobs if best-effort deletion fails during a storage outage.
 
 ## 4. Decisions
 

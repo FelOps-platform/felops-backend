@@ -4,7 +4,7 @@ info:
   title: FelOps Backend Client API
   version: 1.0.0
   description: Client-facing REST API for FelOps. Covers implemented Health, Authentication, Workspace
-    onboarding, and Agent management endpoints.
+    onboarding, Agent management, and Workspace Knowledge endpoints.
 servers:
   - url: http://localhost:3000/api/v1
     description: Local
@@ -19,6 +19,8 @@ tags:
     description: Owner-scoped workspace onboarding and selection
   - name: Agents
     description: Workspace-scoped AI agent configuration
+  - name: Knowledge
+    description: Workspace-scoped knowledge source library and ingestion
 paths:
   /health:
     get:
@@ -232,6 +234,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuthSessionResponse"
+              example:
+                data:
+                  accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                  user:
+                    id: 1
+                    name: Hana Ehab
+                    email: hana@acm.com
+                    isVerified: true
+                    createdAt: 2026-11-26T12:00:00.000Z
+                    updatedAt: 2026-11-26T12:01:00.000Z
         "400": *a1
         "401":
           description: Invalid email or password
@@ -276,6 +288,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuthSessionResponse"
+              example:
+                data:
+                  accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                  user:
+                    id: 1
+                    name: Hana Ehab
+                    email: hana@acm.com
+                    isVerified: true
+                    createdAt: 2026-11-26T12:00:00.000Z
+                    updatedAt: 2026-11-26T12:01:00.000Z
         "401":
           description: Refresh cookie missing, expired, revoked, or reused outside grace window
           content:
@@ -533,7 +555,18 @@ paths:
                 error:
                   code: WORKSPACE_LIMIT_REACHED
         "413": *a2
-        "422": *a4
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: name
+                      code: too_small
         "500": *a3
   /workspaces/{workspaceId}:
     get:
@@ -558,12 +591,29 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/WorkspaceResponse"
+              example:
+                data:
+                  id: 1
+                  name: Acme Studio
+                  role: owner
+                  agentsCount: 2
+                  createdAt: 2026-11-26T12:00:00.000Z
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "404":
           $ref: "#/components/responses/NotFound"
         "422":
-          $ref: "#/components/responses/ValidationError"
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: workspaceId
+                      code: invalid_type
         "500":
           $ref: "#/components/responses/InternalError"
   /workspaces/{workspaceId}/agents:
@@ -639,7 +689,17 @@ paths:
                   details:
                     - resource: workspace
         "422":
-          $ref: "#/components/responses/ValidationError"
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: limit
+                      code: too_big
         "500":
           $ref: "#/components/responses/InternalError"
     post:
@@ -706,7 +766,18 @@ paths:
                 error:
                   code: DUPLICATE_NAME
         "413": *a2
-        "422": *a4
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: name
+                      code: too_small
         "500": *a3
   /workspaces/{workspaceId}/agents/{agentId}:
     get:
@@ -771,7 +842,17 @@ paths:
                       details:
                         - resource: agent
         "422":
-          $ref: "#/components/responses/ValidationError"
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: agentId
+                      code: invalid_type
         "500":
           $ref: "#/components/responses/InternalError"
     patch:
@@ -843,7 +924,18 @@ paths:
                 error:
                   code: DUPLICATE_NAME
         "413": *a2
-        "422": *a4
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: name
+                      code: too_small
         "500": *a3
     delete:
       tags:
@@ -897,7 +989,17 @@ paths:
                       details:
                         - resource: agent
         "422":
-          $ref: "#/components/responses/ValidationError"
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: agentId
+                      code: invalid_type
         "500":
           $ref: "#/components/responses/InternalError"
   /workspaces/{workspaceId}/agents/{agentId}/actions:
@@ -972,7 +1074,18 @@ paths:
                       details:
                         - resource: agent
         "413": *a2
-        "422": *a4
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: toolKeys
+                      code: invalid_type
         "500": *a3
   /workspaces/{workspaceId}/agents/{agentId}/knowledge:
     put:
@@ -1048,8 +1161,563 @@ paths:
                       details:
                         - resource: agent
         "413": *a2
-        "422": *a4
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: sourceIds
+                      code: invalid_type
         "500": *a3
+  /workspaces/{workspaceId}/knowledge:
+    get:
+      tags:
+        - Knowledge
+      summary: List workspace knowledge sources
+      description: Returns a paginated list of workspace knowledge sources ordered newest first, with
+        optional name search, type filter, and status filter. Empty query values are treated as
+        omitted.
+      operationId: listKnowledgeSources
+      security:
+        - userAccessToken: []
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - pdf
+              - docx
+              - txt
+              - url
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - processing
+              - ready
+              - failed
+      responses:
+        "200":
+          description: Paginated workspace knowledge sources
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeListResponse"
+              example:
+                data:
+                  - id: 101
+                    name: Return Policy
+                    description: Refund and return SLA rules
+                    type: pdf
+                    availability: ready
+                    assignedAgentsCount: 2
+                    createdAt: 2026-11-29T12:00:00.000Z
+                    updatedAt: 2026-11-29T12:00:05.000Z
+                meta:
+                  page: 1
+                  limit: 20
+                  total: 1
+                  totalPages: 1
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          description: Resource not found or caller lacks access
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: NOT_FOUND
+                  details:
+                    - resource: workspace
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: type
+                      code: invalid_value
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags:
+        - Knowledge
+      summary: Create a workspace knowledge source
+      description: Creates a workspace knowledge source from a public website URL (application/json or
+        multipart/form-data) or an uploaded PDF, DOCX, or TXT file up to 10 MB
+        (multipart/form-data). Provide either `url` or `file`, not both. Deduplicates by SHA-256
+        content hash per workspace and queues asynchronous ingestion in the AI Service.
+      operationId: createKnowledgeSource
+      security:
+        - userAccessToken: []
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+      requestBody:
+        required: true
+        description: Submit a public website URL via `application/json` (or `multipart/form-data`), or
+          upload a PDF/DOCX/TXT file (≤ 10 MB) via `multipart/form-data`.
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateKnowledgeUrlRequest"
+            example:
+              name: Help Center FAQ
+              description: Customer support FAQ articles
+              url: https://example.com/faq
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/CreateKnowledgeMultipartRequest"
+      responses:
+        "202":
+          description: Knowledge source accepted for asynchronous ingestion
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeSourceSummaryResponse"
+              example:
+                data:
+                  id: 102
+                  name: Help Center FAQ
+                  description: Customer support FAQ articles
+                  type: url
+                  availability: processing
+                  assignedAgentsCount: 0
+                  createdAt: 2026-11-29T12:10:00.000Z
+                  updatedAt: 2026-11-29T12:10:00.000Z
+        "400":
+          description: Malformed JSON or multipart/form-data request body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: MALFORMED_REQUEST
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          description: Resource not found or caller lacks access
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: NOT_FOUND
+                  details:
+                    - resource: workspace
+        "409":
+          description: A knowledge source with the same content already exists in this workspace
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: DUPLICATE_SOURCE
+                  details:
+                    - sourceId: 101
+                      name: Return Policy
+                      availability: ready
+        "413":
+          description: Uploaded file exceeds the 10 MB limit (or JSON body exceeds the 100 KB limit)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: PAYLOAD_TOO_LARGE
+        "422":
+          description: Validation failure (invalid fields, blocked/unreachable URL, empty or unsupported file)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                urlNotAllowed:
+                  summary: Private, internal, or non-HTTP(S) URL blocked by SSRF policy
+                  value:
+                    error:
+                      code: VALIDATION_ERROR
+                      details:
+                        - field: url
+                          code: url_not_allowed
+                urlUnreachable:
+                  summary: URL timed out (> 10s), exceeded 5 redirects, or returned non-2xx
+                  value:
+                    error:
+                      code: VALIDATION_ERROR
+                      details:
+                        - field: url
+                          code: url_unreachable
+                emptyFile:
+                  summary: Uploaded file is 0 bytes
+                  value:
+                    error:
+                      code: VALIDATION_ERROR
+                      details:
+                        - field: file
+                          code: empty_file
+                unsupportedFileType:
+                  summary: File signature does not match PDF, DOCX, or UTF-8 TXT
+                  value:
+                    error:
+                      code: VALIDATION_ERROR
+                      details:
+                        - field: file
+                          code: unsupported_file_type
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/UpstreamInvalidResponse"
+        "503":
+          description: Upstream dependency unavailable; the request can be retried
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                aiServiceUnavailable:
+                  summary: AI Service is unavailable
+                  value:
+                    error:
+                      code: UPSTREAM_UNAVAILABLE
+                      details:
+                        - service: ai_service
+                storageUnavailable:
+                  summary: Object storage is unavailable
+                  value:
+                    error:
+                      code: UPSTREAM_UNAVAILABLE
+                      details:
+                        - service: storage
+  /workspaces/{workspaceId}/knowledge/{sourceId}:
+    get:
+      tags:
+        - Knowledge
+      summary: Get knowledge source detail
+      description: Returns full workspace knowledge source metadata, optional URL and ingestion error
+        message, and assigned agents sorted by agent name.
+      operationId: getKnowledgeSource
+      security:
+        - userAccessToken: []
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+        - name: sourceId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+      responses:
+        "200":
+          description: Knowledge source detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeSourceDetailResponse"
+              example:
+                data:
+                  id: 101
+                  name: Return Policy
+                  description: Refund and return SLA rules
+                  type: pdf
+                  availability: ready
+                  url: null
+                  errorMessage: null
+                  assignedAgentsCount: 1
+                  assignedAgents:
+                    - id: 1
+                      name: Customer Experience
+                  createdAt: 2026-11-29T12:00:00.000Z
+                  updatedAt: 2026-11-29T12:00:05.000Z
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          description: Workspace or knowledge source not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                workspaceNotFound:
+                  summary: Workspace does not exist or caller is not the owner
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      details:
+                        - resource: workspace
+                knowledgeSourceNotFound:
+                  summary: Knowledge source does not exist in this workspace
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      details:
+                        - resource: knowledge_source
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: sourceId
+                      code: invalid_type
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags:
+        - Knowledge
+      summary: Delete knowledge source
+      description: Purges vectors in the AI Service first, then deletes the workspace knowledge source,
+        cascades agent assignments, and best-effort deletes any stored file object.
+      operationId: deleteKnowledgeSource
+      security:
+        - userAccessToken: []
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+        - name: sourceId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+      responses:
+        "204":
+          description: Knowledge source deleted
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          description: Workspace or knowledge source not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                workspaceNotFound:
+                  summary: Workspace does not exist or caller is not the owner
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      details:
+                        - resource: workspace
+                knowledgeSourceNotFound:
+                  summary: Knowledge source does not exist in this workspace
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      details:
+                        - resource: knowledge_source
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: sourceId
+                      code: invalid_type
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/UpstreamInvalidResponse"
+        "503":
+          description: Upstream dependency unavailable; the request can be retried
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                aiServiceUnavailable:
+                  summary: AI Service is unavailable
+                  value:
+                    error:
+                      code: UPSTREAM_UNAVAILABLE
+                      details:
+                        - service: ai_service
+  /workspaces/{workspaceId}/knowledge/{sourceId}/retry:
+    post:
+      tags:
+        - Knowledge
+      summary: Retry failed knowledge source ingestion
+      description: Atomically transitions a failed source back to processing, generates a fresh signed
+        download URL for file sources, and re-dispatches ingestion to the AI Service. Restores
+        failed state if signing or dispatch fails.
+      operationId: retryKnowledgeSource
+      security:
+        - userAccessToken: []
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+        - name: sourceId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+      responses:
+        "202":
+          description: Knowledge source re-queued for ingestion
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeSourceSummaryResponse"
+              example:
+                data:
+                  id: 101
+                  name: Return Policy
+                  description: Refund and return SLA rules
+                  type: pdf
+                  availability: processing
+                  assignedAgentsCount: 1
+                  createdAt: 2026-11-29T12:00:00.000Z
+                  updatedAt: 2026-11-29T12:05:00.000Z
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          description: Workspace or knowledge source not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                workspaceNotFound:
+                  summary: Workspace does not exist or caller is not the owner
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      details:
+                        - resource: workspace
+                knowledgeSourceNotFound:
+                  summary: Knowledge source does not exist in this workspace
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      details:
+                        - resource: knowledge_source
+        "409":
+          description: Source is not in failed status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: SOURCE_NOT_FAILED
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: sourceId
+                      code: invalid_type
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/UpstreamInvalidResponse"
+        "503":
+          description: Upstream dependency unavailable; the request can be retried
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                aiServiceUnavailable:
+                  summary: AI Service is unavailable
+                  value:
+                    error:
+                      code: UPSTREAM_UNAVAILABLE
+                      details:
+                        - service: ai_service
+                storageUnavailable:
+                  summary: Object storage is unavailable
+                  value:
+                    error:
+                      code: UPSTREAM_UNAVAILABLE
+                      details:
+                        - service: storage
 components:
   securitySchemes:
     userAccessToken:
@@ -1075,7 +1743,7 @@ components:
           properties:
             code:
               type: string
-              example: VALIDATION_ERROR
+              description: Machine-readable UPPER_SNAKE_CASE error code.
             details:
               type: array
               items:
@@ -1095,6 +1763,7 @@ components:
           type: string
           enum:
             - invalid_type
+            - invalid_value
             - too_small
             - too_big
             - invalid_format
@@ -1102,8 +1771,12 @@ components:
             - custom
             - invalid_action
             - invalid_source
-          description: Validation issue code from Zod 4 or domain assignment checks (invalid_action,
-            invalid_source).
+            - url_not_allowed
+            - url_unreachable
+            - unsupported_file_type
+            - empty_file
+          description: Validation issue code from Zod 4 or domain checks (invalid_action, invalid_source,
+            url_not_allowed, url_unreachable, unsupported_file_type, empty_file).
           example: invalid_format
         params:
           type: object
@@ -1430,6 +2103,149 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/AgentAssignedSource"
+    KnowledgeAssignedAgent:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: integer
+          example: 1
+        name:
+          type: string
+          example: Customer Experience
+    KnowledgeSourceSummary:
+      type: object
+      required:
+        - id
+        - name
+        - description
+        - type
+        - availability
+        - assignedAgentsCount
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: integer
+          example: 101
+        name:
+          type: string
+          example: Return Policy
+        description:
+          type: string
+          nullable: true
+          example: Refund and return SLA rules
+        type:
+          type: string
+          enum:
+            - pdf
+            - docx
+            - txt
+            - url
+        availability:
+          type: string
+          enum:
+            - processing
+            - ready
+            - failed
+        assignedAgentsCount:
+          type: integer
+          minimum: 0
+          example: 2
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    KnowledgeSourceDetail:
+      type: object
+      required:
+        - id
+        - name
+        - description
+        - type
+        - availability
+        - url
+        - errorMessage
+        - assignedAgentsCount
+        - assignedAgents
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: integer
+          example: 101
+        name:
+          type: string
+          example: Return Policy
+        description:
+          type: string
+          nullable: true
+          example: Refund and return SLA rules
+        type:
+          type: string
+          enum:
+            - pdf
+            - docx
+            - txt
+            - url
+        availability:
+          type: string
+          enum:
+            - processing
+            - ready
+            - failed
+        url:
+          type: string
+          nullable: true
+          example: null
+        errorMessage:
+          type: string
+          nullable: true
+          example: null
+        assignedAgentsCount:
+          type: integer
+          minimum: 0
+          example: 1
+        assignedAgents:
+          type: array
+          items:
+            $ref: "#/components/schemas/KnowledgeAssignedAgent"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    KnowledgeListResponse:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/KnowledgeSourceSummary"
+        meta:
+          $ref: "#/components/schemas/Meta"
+    KnowledgeSourceSummaryResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/KnowledgeSourceSummary"
+    KnowledgeSourceDetailResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/KnowledgeSourceDetail"
     SignUpRequest:
       type: object
       properties:
@@ -1608,6 +2424,55 @@ components:
       required:
         - sourceIds
       additionalProperties: false
+    CreateKnowledgeUrlRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 1000
+        url:
+          type: string
+          minLength: 1
+          maxLength: 2048
+        type:
+          type: string
+          enum:
+            - url
+      required:
+        - name
+        - url
+      additionalProperties: false
+    CreateKnowledgeMultipartRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 1000
+        type:
+          type: string
+          enum:
+            - pdf
+            - docx
+            - txt
+            - url
+        url:
+          type: string
+          minLength: 1
+          maxLength: 2048
+        file:
+          type: string
+          format: binary
+          description: PDF, DOCX, or UTF-8 TXT file up to 10 MB
   responses:
     MalformedRequest:
       description: Malformed JSON body
@@ -1677,6 +2542,15 @@ components:
           example:
             error:
               code: FORBIDDEN
+    UpstreamInvalidResponse:
+      description: Upstream service returned an unusable response
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: UPSTREAM_INVALID_RESPONSE
     UpstreamUnavailable:
       description: Email delivery is unavailable; the request can be retried
       content:

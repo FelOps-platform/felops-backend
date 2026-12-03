@@ -179,11 +179,12 @@ When generating the detailed specs after implementation:
 - Auth routes are public except refresh and sign-out, which use the `refreshToken` cookie. Do not generate the OpenAPI YAML in this design pass.
 - Group tags by resource, not by read/mutation workflow.
 - Define list, create, detail, patch, delete, and action subresources explicitly.
-- Attach the common error table to every operation through reusable responses, then add workflow-specific errors.
+- Attach only applicable common errors through reusable responses: include `400` (`MALFORMED_REQUEST`) and `413` (`PAYLOAD_TOO_LARGE`) only on operations that accept a request body (overriding `400`/`413` descriptions when an endpoint accepts `multipart/form-data` or a non-100 KB cap); bodyless `GET`/`DELETE`/action-`POST` operations include only `422` (when validating path/query params) and `500`, plus workflow-specific errors.
+- Keep `ErrorResponse.error.code` free of a hardcoded schema-level `example` so Apidog and other tools show each response's own error code example rather than a misleading default, and give each resource's `422` response an example referencing a real field from that endpoint.
 - Agent creation returns `201` after linking selected workspace sources. Source ingestion status is reported by the workspace knowledge endpoints, not by agent creation.
 - Keep AI Service endpoints in the AI Service contract, not in the Backend client spec.
 - Backend internal and webhook spec covers only `tools/call`, catalog pull, and AI webhooks.
-- Use complete request/response examples; create resources with `201`, accepted async work with `202`, deletes with `204`.
+- Use complete request and response examples (including named `422` domain-code examples and webhook event variants); create resources with `201`, accepted async work with `202`, deletes with `204`.
 - Validate generated specs before publishing.
 
 ### Apidog environments

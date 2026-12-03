@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initTestConfig } from '../helpers/test-runtime.js';
@@ -83,6 +86,37 @@ describe('object-storage (Cloudinary)', () => {
       expect.any(Function),
     );
     expect(Buffer.concat(receivedChunks).equals(payload)).toBe(true);
+  });
+
+  it('streams private raw files from disk to Cloudinary', async () => {
+    const receivedChunks: Buffer[] = [];
+    uploadStreamMock.mockImplementation(
+      (
+        _options: Record<string, unknown>,
+        cb: (err: unknown, result?: { public_id: string }) => void,
+      ) => {
+        const stream = new PassThrough();
+        stream.on('data', (chunk: Buffer) => receivedChunks.push(chunk));
+        stream.on('finish', () => cb(null, { public_id: 'workspaces/1/knowledge/disk.pdf' }));
+        return stream;
+      },
+    );
+
+    const dir = await mkdtemp(join(tmpdir(), 'felops-storage-'));
+    try {
+      const filePath = join(dir, 'disk.pdf');
+      const payload = Buffer.from('%PDF-1.7 streamed from disk');
+      await writeFile(filePath, payload);
+
+      await putObject({
+        key: 'workspaces/1/knowledge/disk.pdf',
+        filePath,
+      });
+
+      expect(Buffer.concat(receivedChunks).equals(payload)).toBe(true);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('maps upload callback and stream errors to 503 UPSTREAM_UNAVAILABLE (storage)', async () => {
