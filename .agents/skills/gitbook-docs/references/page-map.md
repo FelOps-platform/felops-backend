@@ -15,7 +15,7 @@ updates; IDs change when a page is recreated.
 | Features | `features` | `aSlLBFosCsmSIYvi3Ejh` | Overview | `docs/features/*.md` |
 | Agents | `features/agents` | `oJMHNgFrNLzE3w3v2nzF` | Implemented | `docs/features/agents.md`, OpenAPI |
 | Integrations & actions | `features/integrations-actions` | `QjbwsyYcMLHgLHK06QD0` | Planned | `docs/features/integrations.md`, `docs/features/actions.md` |
-| Knowledge | `features/knowledge` | `sR1II6AibrpYBtjr6SVZ` | Planned | `docs/features/knowledge.md` |
+| Knowledge | `features/knowledge` | `sR1II6AibrpYBtjr6SVZ` | Implemented | `docs/features/knowledge.md` |
 | Approvals | `features/approvals` | `ppPBs4RNbhyddCqz3I9R` | Planned | `docs/features/approvals.md` |
 | Channels | `features/channels` | `D3RzzZJW4IVx6nBwUf6D` | Planned | `docs/features/channels.md` |
 | AI Service contract | `ai-service-contract` | `mtFdVd9SH8AZxuFYy3HO` | Planned contract | `docs/ai-service-integration/ai-service-contract.md` |
