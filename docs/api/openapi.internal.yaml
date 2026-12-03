@@ -19,10 +19,11 @@ paths:
       tags:
         - Webhooks
       summary: Receive AI Service webhook event
-      description: Receives asynchronous event callbacks from the AI Service. Deduplicates by event_id
-        after successful handling, updates workspace knowledge source status on ingestion.status
-        events (ignoring stale processing regressions and deleted/missing sources), and ignores
-        unknown future event types with 204.
+      description: Receives asynchronous event callbacks from the AI Service. Claims event_id durably in
+        PostgreSQL (processed_webhook_events) inside the same transaction as the handler (rolling
+        back on failure so retries succeed), updates workspace knowledge source status on
+        ingestion.status events (keeping ready strictly terminal, ignoring stale processing
+        regressions and deleted/missing sources), and ignores unknown future event types with 204.
       operationId: receiveAiWebhook
       security:
         - aiIdentityToken: []
@@ -72,6 +73,16 @@ paths:
                     status: processing
                     chunks: null
                     error: null
+              unknownFutureEvent:
+                summary: Unknown future event type (ignored with 204)
+                value:
+                  event_id: evt_01JDF8Z9D5E6F7G8H9J0K1L2M3
+                  ts: 2026-11-29T12:02:00.000Z
+                  type: job.completed
+                  workspace_id: 3
+                  job_id: job_9f5c2e1a
+                  data:
+                    status: done
       responses:
         "204":
           description: Event accepted, deduplicated, or ignored
@@ -104,7 +115,7 @@ components:
           properties:
             code:
               type: string
-              example: VALIDATION_ERROR
+              description: Machine-readable UPPER_SNAKE_CASE error code.
             details:
               type: array
               items:

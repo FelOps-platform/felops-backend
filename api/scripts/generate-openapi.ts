@@ -191,6 +191,28 @@ function duplicateNameResponse() {
   };
 }
 
+const sampleAuthSession = {
+  data: {
+    accessToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...',
+    user: {
+      id: 1,
+      name: 'Hana Ehab',
+      email: 'hana@acm.com',
+      isVerified: true,
+      createdAt: '2026-11-26T12:00:00.000Z',
+      updatedAt: '2026-11-26T12:01:00.000Z',
+    },
+  },
+};
+
+const sampleWorkspace = {
+  id: 1,
+  name: 'Acme Studio',
+  role: 'owner',
+  agentsCount: 2,
+  createdAt: '2026-11-26T12:00:00.000Z',
+};
+
 const sampleAgentDetail = {
   id: 1,
   name: 'Customer Experience',
@@ -373,7 +395,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
                   schema: { type: 'string' },
                 },
               },
-              content: jsonContent('AuthSessionResponse'),
+              content: jsonContent('AuthSessionResponse', structuredClone(sampleAuthSession)),
             },
             '401': {
               description: 'Invalid email or password',
@@ -403,7 +425,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
                   schema: { type: 'string' },
                 },
               },
-              content: jsonContent('AuthSessionResponse'),
+              content: jsonContent('AuthSessionResponse', structuredClone(sampleAuthSession)),
             },
             '401': {
               description:
@@ -613,7 +635,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
           responses: {
             '200': {
               description: 'Workspace detail',
-              content: jsonContent('WorkspaceResponse'),
+              content: jsonContent('WorkspaceResponse', { data: structuredClone(sampleWorkspace) }),
             },
             '401': errorResponseRef('Unauthenticated'),
             '404': errorResponseRef('NotFound'),
@@ -884,19 +906,22 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             },
             '401': errorResponseRef('Unauthenticated'),
             '404': notFoundResponse('workspace'),
-            ...commonErrors,
+            '422': errorResponseRef('ValidationError'),
+            '500': errorResponseRef('InternalError'),
           },
         },
         post: {
           tags: ['Knowledge'],
           summary: 'Create a workspace knowledge source',
           description:
-            'Creates a workspace knowledge source from a public website URL (application/json or multipart/form-data) or an uploaded PDF, DOCX, or TXT file up to 10 MB (multipart/form-data). Deduplicates by content hash per workspace and queues asynchronous ingestion in the AI Service.',
+            'Creates a workspace knowledge source from a public website URL (application/json or multipart/form-data) or an uploaded PDF, DOCX, or TXT file up to 10 MB (multipart/form-data). Provide either `url` or `file`, not both. Deduplicates by SHA-256 content hash per workspace and queues asynchronous ingestion in the AI Service.',
           operationId: 'createKnowledgeSource',
           security: [{ userAccessToken: [] }],
           parameters: [idPathParam('workspaceId')],
           requestBody: {
             required: true,
+            description:
+              'Submit a public website URL via `application/json` (or `multipart/form-data`), or upload a PDF/DOCX/TXT file (≤ 10 MB) via `multipart/form-data`.',
             content: {
               'application/json': {
                 schema: { $ref: '#/components/schemas/CreateKnowledgeUrlRequest' },
@@ -927,6 +952,10 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
                 },
               }),
             },
+            '400': {
+              description: 'Malformed JSON or multipart/form-data request body',
+              content: inlineErrorContent('MALFORMED_REQUEST'),
+            },
             '401': errorResponseRef('Unauthenticated'),
             '404': notFoundResponse('workspace'),
             '409': {
@@ -950,7 +979,53 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
                 },
               },
             },
-            ...commonErrors,
+            '413': {
+              description:
+                'Uploaded file exceeds the 10 MB limit (or JSON body exceeds the 100 KB limit)',
+              content: inlineErrorContent('PAYLOAD_TOO_LARGE'),
+            },
+            '422': multiErrorResponse(
+              'Validation failure (invalid fields, blocked/unreachable URL, empty or unsupported file)',
+              {
+                urlNotAllowed: {
+                  summary: 'Private, internal, or non-HTTP(S) URL blocked by SSRF policy',
+                  value: {
+                    error: {
+                      code: 'VALIDATION_ERROR',
+                      details: [{ field: 'url', code: 'url_not_allowed' }],
+                    },
+                  },
+                },
+                urlUnreachable: {
+                  summary: 'URL timed out (> 10s), exceeded 5 redirects, or returned non-2xx',
+                  value: {
+                    error: {
+                      code: 'VALIDATION_ERROR',
+                      details: [{ field: 'url', code: 'url_unreachable' }],
+                    },
+                  },
+                },
+                emptyFile: {
+                  summary: 'Uploaded file is 0 bytes',
+                  value: {
+                    error: {
+                      code: 'VALIDATION_ERROR',
+                      details: [{ field: 'file', code: 'empty_file' }],
+                    },
+                  },
+                },
+                unsupportedFileType: {
+                  summary: 'File signature does not match PDF, DOCX, or UTF-8 TXT',
+                  value: {
+                    error: {
+                      code: 'VALIDATION_ERROR',
+                      details: [{ field: 'file', code: 'unsupported_file_type' }],
+                    },
+                  },
+                },
+              },
+            ),
+            '500': errorResponseRef('InternalError'),
             '502': errorResponseRef('UpstreamInvalidResponse'),
             '503': knowledgeUpstreamUnavailable(['ai_service', 'storage']),
           },
@@ -986,7 +1061,8 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             },
             '401': errorResponseRef('Unauthenticated'),
             '404': workspaceOrKnowledgeSourceNotFound(),
-            ...commonErrors,
+            '422': errorResponseRef('ValidationError'),
+            '500': errorResponseRef('InternalError'),
           },
         },
         delete: {
@@ -1001,7 +1077,8 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             '204': { description: 'Knowledge source deleted' },
             '401': errorResponseRef('Unauthenticated'),
             '404': workspaceOrKnowledgeSourceNotFound(),
-            ...commonErrors,
+            '422': errorResponseRef('ValidationError'),
+            '500': errorResponseRef('InternalError'),
             '502': errorResponseRef('UpstreamInvalidResponse'),
             '503': knowledgeUpstreamUnavailable(['ai_service']),
           },
@@ -1038,7 +1115,8 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
               description: 'Source is not in failed status',
               content: inlineErrorContent('SOURCE_NOT_FAILED'),
             },
-            ...commonErrors,
+            '422': errorResponseRef('ValidationError'),
+            '500': errorResponseRef('InternalError'),
             '502': errorResponseRef('UpstreamInvalidResponse'),
             '503': knowledgeUpstreamUnavailable(['ai_service', 'storage']),
           },
@@ -1071,7 +1149,10 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
               type: 'object',
               required: ['code'],
               properties: {
-                code: { type: 'string', example: 'VALIDATION_ERROR' },
+                code: {
+                  type: 'string',
+                  description: 'Machine-readable UPPER_SNAKE_CASE error code.',
+                },
                 details: { type: 'array', items: { type: 'object' } },
               },
             },
@@ -1540,7 +1621,7 @@ export function buildInternalOpenApiDocument(): Record<string, unknown> {
           tags: ['Webhooks'],
           summary: 'Receive AI Service webhook event',
           description:
-            'Receives asynchronous event callbacks from the AI Service. Deduplicates by event_id after successful handling, updates workspace knowledge source status on ingestion.status events (ignoring stale processing regressions and deleted/missing sources), and ignores unknown future event types with 204.',
+            'Receives asynchronous event callbacks from the AI Service. Claims event_id durably in PostgreSQL (processed_webhook_events) inside the same transaction as the handler (rolling back on failure so retries succeed), updates workspace knowledge source status on ingestion.status events (keeping ready strictly terminal, ignoring stale processing regressions and deleted/missing sources), and ignores unknown future event types with 204.',
           operationId: 'receiveAiWebhook',
           security: [{ aiIdentityToken: [] }],
           requestBody: {
@@ -1597,6 +1678,19 @@ export function buildInternalOpenApiDocument(): Record<string, unknown> {
                       },
                     },
                   },
+                  unknownFutureEvent: {
+                    summary: 'Unknown future event type (ignored with 204)',
+                    value: {
+                      event_id: 'evt_01JDF8Z9D5E6F7G8H9J0K1L2M3',
+                      ts: '2026-11-29T12:02:00.000Z',
+                      type: 'job.completed',
+                      workspace_id: 3,
+                      job_id: 'job_9f5c2e1a',
+                      data: {
+                        status: 'done',
+                      },
+                    },
+                  },
                 },
               },
             },
@@ -1630,7 +1724,10 @@ export function buildInternalOpenApiDocument(): Record<string, unknown> {
               type: 'object',
               required: ['code'],
               properties: {
-                code: { type: 'string', example: 'VALIDATION_ERROR' },
+                code: {
+                  type: 'string',
+                  description: 'Machine-readable UPPER_SNAKE_CASE error code.',
+                },
                 details: { type: 'array', items: { type: 'object' } },
               },
             },

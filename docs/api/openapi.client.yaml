@@ -234,6 +234,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuthSessionResponse"
+              example:
+                data:
+                  accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                  user:
+                    id: 1
+                    name: Hana Ehab
+                    email: hana@acm.com
+                    isVerified: true
+                    createdAt: 2026-11-26T12:00:00.000Z
+                    updatedAt: 2026-11-26T12:01:00.000Z
         "400": *a1
         "401":
           description: Invalid email or password
@@ -278,6 +288,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuthSessionResponse"
+              example:
+                data:
+                  accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                  user:
+                    id: 1
+                    name: Hana Ehab
+                    email: hana@acm.com
+                    isVerified: true
+                    createdAt: 2026-11-26T12:00:00.000Z
+                    updatedAt: 2026-11-26T12:01:00.000Z
         "401":
           description: Refresh cookie missing, expired, revoked, or reused outside grace window
           content:
@@ -560,6 +580,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/WorkspaceResponse"
+              example:
+                data:
+                  id: 1
+                  name: Acme Studio
+                  role: owner
+                  agentsCount: 2
+                  createdAt: 2026-11-26T12:00:00.000Z
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "404":
@@ -1134,7 +1161,6 @@ paths:
                   limit: 20
                   total: 1
                   totalPages: 1
-        "400": *a1
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "404":
@@ -1148,17 +1174,18 @@ paths:
                   code: NOT_FOUND
                   details:
                     - resource: workspace
-        "413": *a2
-        "422": *a4
-        "500": *a3
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
     post:
       tags:
         - Knowledge
       summary: Create a workspace knowledge source
       description: Creates a workspace knowledge source from a public website URL (application/json or
         multipart/form-data) or an uploaded PDF, DOCX, or TXT file up to 10 MB
-        (multipart/form-data). Deduplicates by content hash per workspace and queues asynchronous
-        ingestion in the AI Service.
+        (multipart/form-data). Provide either `url` or `file`, not both. Deduplicates by SHA-256
+        content hash per workspace and queues asynchronous ingestion in the AI Service.
       operationId: createKnowledgeSource
       security:
         - userAccessToken: []
@@ -1172,6 +1199,8 @@ paths:
             maximum: 2147483647
       requestBody:
         required: true
+        description: Submit a public website URL via `application/json` (or `multipart/form-data`), or
+          upload a PDF/DOCX/TXT file (≤ 10 MB) via `multipart/form-data`.
         content:
           application/json:
             schema:
@@ -1200,7 +1229,15 @@ paths:
                   assignedAgentsCount: 0
                   createdAt: 2026-11-29T12:10:00.000Z
                   updatedAt: 2026-11-29T12:10:00.000Z
-        "400": *a1
+        "400":
+          description: Malformed JSON or multipart/form-data request body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: MALFORMED_REQUEST
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "404":
@@ -1227,9 +1264,56 @@ paths:
                     - sourceId: 101
                       name: Return Policy
                       availability: ready
-        "413": *a2
-        "422": *a4
-        "500": *a3
+        "413":
+          description: Uploaded file exceeds the 10 MB limit (or JSON body exceeds the 100 KB limit)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: PAYLOAD_TOO_LARGE
+        "422":
+          description: Validation failure (invalid fields, blocked/unreachable URL, empty or unsupported file)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                urlNotAllowed:
+                  summary: Private, internal, or non-HTTP(S) URL blocked by SSRF policy
+                  value:
+                    error:
+                      code: VALIDATION_ERROR
+                      details:
+                        - field: url
+                          code: url_not_allowed
+                urlUnreachable:
+                  summary: URL timed out (> 10s), exceeded 5 redirects, or returned non-2xx
+                  value:
+                    error:
+                      code: VALIDATION_ERROR
+                      details:
+                        - field: url
+                          code: url_unreachable
+                emptyFile:
+                  summary: Uploaded file is 0 bytes
+                  value:
+                    error:
+                      code: VALIDATION_ERROR
+                      details:
+                        - field: file
+                          code: empty_file
+                unsupportedFileType:
+                  summary: File signature does not match PDF, DOCX, or UTF-8 TXT
+                  value:
+                    error:
+                      code: VALIDATION_ERROR
+                      details:
+                        - field: file
+                          code: unsupported_file_type
+        "500":
+          $ref: "#/components/responses/InternalError"
         "502":
           $ref: "#/components/responses/UpstreamInvalidResponse"
         "503":
@@ -1300,7 +1384,6 @@ paths:
                       name: Customer Experience
                   createdAt: 2026-11-29T12:00:00.000Z
                   updatedAt: 2026-11-29T12:00:05.000Z
-        "400": *a1
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "404":
@@ -1324,9 +1407,10 @@ paths:
                       code: NOT_FOUND
                       details:
                         - resource: knowledge_source
-        "413": *a2
-        "422": *a4
-        "500": *a3
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
     delete:
       tags:
         - Knowledge
@@ -1354,7 +1438,6 @@ paths:
       responses:
         "204":
           description: Knowledge source deleted
-        "400": *a1
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "404":
@@ -1378,9 +1461,10 @@ paths:
                       code: NOT_FOUND
                       details:
                         - resource: knowledge_source
-        "413": *a2
-        "422": *a4
-        "500": *a3
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "502":
           $ref: "#/components/responses/UpstreamInvalidResponse"
         "503":
@@ -1440,7 +1524,6 @@ paths:
                   assignedAgentsCount: 1
                   createdAt: 2026-11-29T12:00:00.000Z
                   updatedAt: 2026-11-29T12:05:00.000Z
-        "400": *a1
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "404":
@@ -1473,9 +1556,10 @@ paths:
               example:
                 error:
                   code: SOURCE_NOT_FAILED
-        "413": *a2
-        "422": *a4
-        "500": *a3
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "502":
           $ref: "#/components/responses/UpstreamInvalidResponse"
         "503":
@@ -1524,7 +1608,7 @@ components:
           properties:
             code:
               type: string
-              example: VALIDATION_ERROR
+              description: Machine-readable UPPER_SNAKE_CASE error code.
             details:
               type: array
               items:
