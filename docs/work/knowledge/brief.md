@@ -30,7 +30,7 @@ The database tables already exist. Delivering this work unlocks end-to-end works
 - [ ] **AC-1 (Browse & isolation):** Workspace owners can list, search, filter, and inspect workspace sources (including assigned agent names and ingestion errors); non-owners receive not-found.
 - [ ] **AC-2 (Deduplication):** Duplicate URLs (after normalization) and duplicate files (by content hash) are rejected with identifying details of the existing source and leave no orphaned files.
 - [ ] **AC-3 (Input safety):** Private or internal URLs, unsafe redirects, unreachable pages, empty files, files over 10 MB, and spoofed file types are rejected cleanly.
-- [ ] **AC-4 (Webhook idempotency):** Ingestion status callbacks transition sources to `Ready` or `Failed` idempotently, ignoring duplicate deliveries, stale processing updates, and deleted sources.
+- [x] **AC-4 (Webhook idempotency):** Ingestion status callbacks transition sources to `Ready` or `Failed` idempotently, ignoring duplicate deliveries, stale processing updates, and deleted sources.
 - [ ] **AC-5 (Safe retries):** Non-failed sources cannot be retried, concurrent retries cannot double-dispatch ingestion, and upstream failures during retry restore the source to `Failed`.
 - [ ] **AC-6 (Safe deletion):** Failed vector purges leave the source and its agent assignments intact so deletion can be retried safely.
 - [ ] **AC-7 (Contract sync):** Published client and internal OpenAPI specs match the implemented endpoints.

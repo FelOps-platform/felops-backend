@@ -21,6 +21,7 @@ const EXPECTED_TABLES = [
   'knowledge_sources',
   'messages',
   'oauth_states',
+  'processed_webhook_events',
   'sessions',
   'users',
   'workspace_action_settings',
@@ -44,7 +45,7 @@ describe('Database schema & relations wiring', () => {
     ]);
   });
 
-  it('wires Drizzle Relations v2 across all 16 tables without collisions', () => {
+  it('wires Drizzle Relations v2 across all 17 tables without collisions', () => {
     const db = drizzle.mock({ relations });
     expect(Object.keys(db.query).sort()).toEqual(
       [
@@ -64,6 +65,7 @@ describe('Database schema & relations wiring', () => {
         'messages',
         'executions',
         'approvals',
+        'processedWebhookEvents',
       ].sort(),
     );
   });

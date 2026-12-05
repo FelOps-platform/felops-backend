@@ -254,6 +254,17 @@ Table agents_knowledge_sources {
   }
 }
 
+// Durable idempotency ledger for AI Service webhook deliveries (POST /webhooks/ai).
+Table processed_webhook_events {
+  event_id varchar(255) [pk]
+  event_type varchar(100) [not null]
+  processed_at datetime [not null, default: `now()`]
+
+  indexes {
+    (processed_at) [name: 'idx_processed_webhook_events_processed_at']
+  }
+}
+
 // Relationships
 Ref: sessions.user_id > users.id [delete: cascade]
 Ref: auth_codes.user_id > users.id [delete: cascade]
