@@ -1,9 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getLogger } from '@/config/logger.js';
 import {
   dispatchKnowledgeSource,
   purgeKnowledgeSource,
   retryKnowledgeSourceIngestion,
 } from '@/infra/ai-service/knowledge-client.js';
+import {
+  MOCK_INGESTION_DELAY_MS,
+  registerMockIngestionCompletionHandler,
+} from '@/infra/ai-service/knowledge-mock-client.js';
 import { initTestConfig } from '../helpers/test-runtime.js';
 
 const fetchMock = vi.fn();
@@ -303,6 +308,12 @@ describe('ai-service knowledge-client', () => {
         AI_SERVICE_BASE_URL: undefined,
         BACKEND_IDENTITY_TOKEN: undefined,
       });
+      registerMockIngestionCompletionHandler(null);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      registerMockIngestionCompletionHandler(null);
     });
 
     it('accepts dispatch, retry, and purge without making outbound HTTP calls', async () => {
@@ -324,6 +335,51 @@ describe('ai-service knowledge-client', () => {
       ).resolves.toBeUndefined();
 
       expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('triggers completion callback after ~1s on dispatch/retry and catches handler rejections', async () => {
+      vi.useFakeTimers();
+      const handler = vi.fn().mockResolvedValue(undefined);
+      registerMockIngestionCompletionHandler(handler);
+
+      await dispatchKnowledgeSource({
+        workspaceId: 7,
+        sourceId: 101,
+        type: 'pdf',
+        ref: 'https://signed.example.test/doc.pdf',
+        name: 'Policies',
+        description: null,
+      });
+      await retryKnowledgeSourceIngestion({ workspaceId: 7, sourceId: 102 });
+
+      await vi.advanceTimersByTimeAsync(MOCK_INGESTION_DELAY_MS - 1);
+      expect(handler).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(handler).toHaveBeenCalledTimes(2);
+      expect(handler).toHaveBeenCalledWith({
+        workspaceId: 7,
+        sourceId: 101,
+        status: 'ready',
+        chunks: 1,
+        error: null,
+      });
+      expect(handler).toHaveBeenCalledWith({
+        workspaceId: 7,
+        sourceId: 102,
+        status: 'ready',
+        chunks: 1,
+        error: null,
+      });
+
+      const errorSpy = vi.spyOn(getLogger(), 'error');
+      registerMockIngestionCompletionHandler(async () => {
+        throw new Error('simulated callback failure');
+      });
+
+      await retryKnowledgeSourceIngestion({ workspaceId: 7, sourceId: 104 });
+      await vi.advanceTimersByTimeAsync(MOCK_INGESTION_DELAY_MS);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
     });
   });
 });
