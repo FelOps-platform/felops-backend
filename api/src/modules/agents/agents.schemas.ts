@@ -16,9 +16,25 @@ const agentNameSchema = z.string().trim().min(1).max(MAX_AGENT_NAME_LENGTH);
 const agentInstructionsSchema = z.string().trim().min(1).max(MAX_AGENT_INSTRUCTIONS_LENGTH);
 const toolKeySchema = z.string().trim().min(1).max(MAX_TOOL_KEY_LENGTH);
 
+const agentActionAssignmentSchema = z.strictObject({
+  toolKey: toolKeySchema,
+  requiresApproval: z.boolean(),
+});
+
+const agentActionsInputSchema = z
+  .array(agentActionAssignmentSchema)
+  .refine((actions) => new Set(actions.map((action) => action.toolKey)).size === actions.length, {
+    message: 'Duplicate toolKey entries are not allowed',
+  });
+
 export const agentParamsSchema = z.strictObject({
   workspaceId: coercedPositiveInt4Schema,
   agentId: coercedPositiveInt4Schema,
+});
+
+export const checkAgentNameAvailabilityQuerySchema = z.strictObject({
+  name: agentNameSchema,
+  exclude_agent_id: coercedPositiveInt4Schema.optional(),
 });
 
 export const listAgentsQuerySchema = z.strictObject({
@@ -30,7 +46,7 @@ export const listAgentsQuerySchema = z.strictObject({
 export const createAgentSchema = z.strictObject({
   name: agentNameSchema,
   instructions: agentInstructionsSchema,
-  toolKeys: z.array(toolKeySchema).optional(),
+  actions: agentActionsInputSchema.optional(),
   sourceIds: z.array(positiveInt4Schema).optional(),
 });
 
@@ -44,7 +60,7 @@ export const updateAgentSchema = z
   });
 
 export const replaceAgentActionsSchema = z.strictObject({
-  toolKeys: z.array(toolKeySchema),
+  actions: agentActionsInputSchema,
 });
 
 export const replaceAgentKnowledgeSchema = z.strictObject({
@@ -52,6 +68,9 @@ export const replaceAgentKnowledgeSchema = z.strictObject({
 });
 
 export type AgentParamsInput = z.infer<typeof agentParamsSchema>;
+export type CheckAgentNameAvailabilityQueryInput = z.infer<
+  typeof checkAgentNameAvailabilityQuerySchema
+>;
 export type ListAgentsQueryInput = z.infer<typeof listAgentsQuerySchema>;
 export type CreateAgentInput = z.infer<typeof createAgentSchema>;
 export type UpdateAgentInput = z.infer<typeof updateAgentSchema>;

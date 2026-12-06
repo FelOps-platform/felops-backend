@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, inArray } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, ne } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { getDb } from '../../config/db.js';
 import type { DbExecutor } from '../../config/db.js';
@@ -85,6 +85,24 @@ export async function findAgentById(
     .limit(1);
 
   return row ?? null;
+}
+
+export async function existsAgentWithName(
+  input: { workspaceId: number; name: string; excludeAgentId?: number },
+  tx: DbExecutor = getDb(),
+): Promise<boolean> {
+  const conditions = [eq(agents.workspaceId, input.workspaceId), eq(agents.name, input.name)];
+  if (input.excludeAgentId !== undefined) {
+    conditions.push(ne(agents.id, input.excludeAgentId));
+  }
+
+  const rows = await tx
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(...conditions))
+    .limit(1);
+
+  return rows.length > 0;
 }
 
 export async function lockAgentById(
@@ -176,6 +194,36 @@ export async function insertAgentActionGrants(
       requiresApproval: grant.requiresApproval,
     })),
   );
+}
+
+export async function updateAgentActionGrantApprovals(
+  input: { agentId: number; grants: Array<{ toolKey: string; requiresApproval: boolean }> },
+  tx: DbExecutor = getDb(),
+): Promise<void> {
+  const enableKeys = input.grants
+    .filter((grant) => grant.requiresApproval)
+    .map((grant) => grant.toolKey);
+  const disableKeys = input.grants
+    .filter((grant) => !grant.requiresApproval)
+    .map((grant) => grant.toolKey);
+
+  if (enableKeys.length > 0) {
+    await tx
+      .update(agentsActions)
+      .set({ requiresApproval: true })
+      .where(
+        and(eq(agentsActions.agentId, input.agentId), inArray(agentsActions.toolKey, enableKeys)),
+      );
+  }
+
+  if (disableKeys.length > 0) {
+    await tx
+      .update(agentsActions)
+      .set({ requiresApproval: false })
+      .where(
+        and(eq(agentsActions.agentId, input.agentId), inArray(agentsActions.toolKey, disableKeys)),
+      );
+  }
 }
 
 export async function deleteAgentActionGrants(

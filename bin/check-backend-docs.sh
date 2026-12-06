@@ -174,7 +174,7 @@ assert.match(knowledgeAdr, /belongs to the same workspace and is ready/, 'ADR re
 assert.match(knowledge, /source and assignments remain/, 'source delete keeps state when vector purge fails');
 assert.match(aiContract, /before deleting local source metadata/, 'AI contract purges before local source deletion');
 assert.doesNotMatch(knowledge, /agents\/\{agent_id\}\/knowledge-sources/, 'knowledge ingestion has no agent-specific route');
-assert.match(actions, /assignment workflows do not edit approval flags/, 'action approval is policy-driven');
+assert.match(actions, /configured per agent action grant during action assignment/, 'action approval is configured per agent action grant');
 assert.doesNotMatch(designCommand, /channel_key/, 'design guidance uses channel_id and channel_type');
 assert.match(designCommand, /numeric `channel_id`/, 'design guidance defines channel identity');
 const channels = normalize(read('docs/features/channels.md'));

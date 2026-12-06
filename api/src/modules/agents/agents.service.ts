@@ -15,6 +15,7 @@ import type {
 import {
   countAgentsByWorkspace,
   deleteAgentById,
+  existsAgentWithName,
   findAgentById,
   insertAgent,
   insertAgentActionGrants,
@@ -33,6 +34,27 @@ import type { NewActionGrant } from './services/agent-assignments.service.js';
 export interface ListAgentsResult {
   data: AgentSummaryDto[];
   meta: PaginationMetaDto;
+}
+
+export interface AgentNameAvailabilityResult {
+  available: boolean;
+}
+
+export async function checkAgentNameAvailability(input: {
+  userId: number;
+  workspaceId: number;
+  name: string;
+  excludeAgentId?: number;
+}): Promise<AgentNameAvailabilityResult> {
+  await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId });
+
+  const isTaken = await existsAgentWithName({
+    workspaceId: input.workspaceId,
+    name: input.name,
+    excludeAgentId: input.excludeAgentId,
+  });
+
+  return { available: !isTaken };
 }
 
 export async function listAgents(input: {
@@ -77,18 +99,18 @@ export async function createAgent(input: {
   workspaceId: number;
   name: string;
   instructions: string;
-  toolKeys?: string[];
+  actions?: NewActionGrant[];
   sourceIds?: number[];
 }): Promise<AgentDetailDto> {
-  const uniqueToolKeys = [...new Set(input.toolKeys ?? [])];
+  const initialActions = input.actions ?? [];
   const uniqueSourceIds = [...new Set(input.sourceIds ?? [])];
 
   try {
     return await getDb().transaction(async (tx) => {
       await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId }, tx);
 
-      const grants = await validateInitialAssignments(
-        { workspaceId: input.workspaceId, toolKeys: uniqueToolKeys, sourceIds: uniqueSourceIds },
+      await validateInitialAssignments(
+        { workspaceId: input.workspaceId, actions: initialActions, sourceIds: uniqueSourceIds },
         tx,
       );
 
@@ -97,14 +119,14 @@ export async function createAgent(input: {
         tx,
       );
 
-      await insertAgentActionGrants({ agentId: created.id, grants }, tx);
+      await insertAgentActionGrants({ agentId: created.id, grants: initialActions }, tx);
       await insertAgentKnowledgeSources({ agentId: created.id, sourceIds: uniqueSourceIds }, tx);
 
       const { assignedActions, assignedSources } = await loadCreatedAgentAssignments(
         {
           workspaceId: input.workspaceId,
           agentId: created.id,
-          hasActions: uniqueToolKeys.length > 0,
+          hasActions: initialActions.length > 0,
           hasSources: uniqueSourceIds.length > 0,
         },
         tx,
@@ -181,18 +203,18 @@ export async function deleteAgent(input: {
 }
 
 async function validateInitialAssignments(
-  input: { workspaceId: number; toolKeys: string[]; sourceIds: number[] },
+  input: { workspaceId: number; actions: NewActionGrant[]; sourceIds: number[] },
   tx: DbExecutor,
-): Promise<NewActionGrant[]> {
-  const actionValidation = await validateNewActionGrants(
-    { workspaceId: input.workspaceId, toolKeys: input.toolKeys },
+): Promise<void> {
+  const actionErrors = await validateNewActionGrants(
+    { workspaceId: input.workspaceId, actions: input.actions },
     tx,
   );
   const sourceErrors = await validateNewKnowledgeSources(
     { workspaceId: input.workspaceId, sourceIds: input.sourceIds },
     tx,
   );
-  const validationErrors = [...actionValidation.errors, ...sourceErrors];
+  const validationErrors = [...actionErrors, ...sourceErrors];
   if (validationErrors.length > 0) {
     throw new UnprocessableEntityError(
       'Invalid initial agent assignments',
@@ -200,7 +222,6 @@ async function validateInitialAssignments(
       validationErrors,
     );
   }
-  return actionValidation.grants;
 }
 
 async function loadCreatedAgentAssignments(

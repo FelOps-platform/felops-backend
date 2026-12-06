@@ -7,6 +7,7 @@ import { UPSTREAM_SERVICES } from '../src/errors/app-error.js';
 import {
   DEFAULT_AGENTS_LIMIT,
   DEFAULT_AGENTS_PAGE,
+  MAX_AGENT_NAME_LENGTH,
   MAX_AGENT_SEARCH_LENGTH,
   MAX_AGENTS_LIMIT,
 } from '../src/modules/agents/agents.constants.js';
@@ -121,8 +122,8 @@ function idPathParam(name: string) {
   };
 }
 
-function queryParam(name: string, schema: Record<string, unknown>) {
-  return { name, in: 'query', required: false, schema };
+function queryParam(name: string, schema: Record<string, unknown>, required = false) {
+  return { name, in: 'query', required, schema };
 }
 
 function workspaceOrAgentNotFound() {
@@ -651,6 +652,41 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
           },
         },
       },
+      '/workspaces/{workspaceId}/agents/name-availability': {
+        get: {
+          tags: ['Agents'],
+          summary: 'Check whether an agent name is available in a workspace',
+          description:
+            'Checks whether a trimmed agent name is unused in the workspace. Pass exclude_agent_id when editing an existing agent to ignore its own current name.',
+          operationId: 'checkAgentNameAvailability',
+          security: [{ userAccessToken: [] }],
+          parameters: [
+            idPathParam('workspaceId'),
+            queryParam(
+              'name',
+              { type: 'string', minLength: 1, maxLength: MAX_AGENT_NAME_LENGTH },
+              true,
+            ),
+            queryParam('exclude_agent_id', {
+              type: 'integer',
+              minimum: 1,
+              maximum: PG_INT4_MAX,
+            }),
+          ],
+          responses: {
+            '200': {
+              description: 'Name availability check result',
+              content: jsonContent('AgentNameAvailabilityResponse', {
+                data: { available: true },
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': notFoundResponse('workspace'),
+            '422': errorResponseRef('ValidationError'),
+            '500': errorResponseRef('InternalError'),
+          },
+        },
+      },
       '/workspaces/{workspaceId}/agents/{agentId}': {
         get: {
           tags: ['Agents'],
@@ -716,14 +752,14 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
           tags: ['Agents'],
           summary: 'Replace assigned actions for an agent',
           description:
-            'Validates newly added tool keys against enabled workspace actions, removes unchecked enabled actions, and preserves locked (disabled, unavailable, or unknown) grants.',
+            'Validates newly added actions against enabled workspace actions, stores or updates requiresApproval on enabled grants, removes unchecked enabled actions, and preserves locked (disabled, unavailable, or unknown) grants and their approval flags.',
           operationId: 'replaceAgentActions',
           security: [{ userAccessToken: [] }],
           parameters: [idPathParam('workspaceId'), idPathParam('agentId')],
           requestBody: {
             required: true,
             content: jsonContent('ReplaceAgentActionsRequest', {
-              toolKeys: ['vondera__get_product'],
+              actions: [{ toolKey: 'vondera__get_product', requiresApproval: false }],
             }),
           },
           responses: {
@@ -1045,6 +1081,19 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
           required: ['data'],
           properties: {
             data: { type: 'array', items: { $ref: '#/components/schemas/AgentAssignedAction' } },
+          },
+        },
+        AgentNameAvailabilityResponse: {
+          type: 'object',
+          required: ['data'],
+          properties: {
+            data: {
+              type: 'object',
+              required: ['available'],
+              properties: {
+                available: { type: 'boolean', example: true },
+              },
+            },
           },
         },
         AgentAssignedSourcesResponse: {

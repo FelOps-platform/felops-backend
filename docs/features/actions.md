@@ -62,7 +62,7 @@ Workspace action settings are stored only when they differ from the default. No 
 - Removing an action from the code registry removes its settings and grants.
 - Only enabled actions from connected integrations can be assigned to an agent.
 - The Backend preserves stored grants for disabled or unavailable actions. They stay locked and are omitted from `agent_config`.
-- Approval requirements come from workspace policy; assignment workflows do not edit approval flags.
+- Approval requirements are configured per agent action grant during action assignment (`requiresApproval` on each enabled action); locked grants keep their stored approval flag unchanged.
 
 ```mermaid
 stateDiagram-v2

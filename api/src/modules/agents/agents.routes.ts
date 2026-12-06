@@ -3,6 +3,7 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { validate } from '../../middleware/validate.js';
 import { workspaceParamsSchema } from '../workspaces/workspaces.schemas.js';
 import {
+  checkAgentNameAvailabilityHandler,
   createAgentHandler,
   deleteAgentHandler,
   getAgentByIdHandler,
@@ -13,6 +14,7 @@ import {
 } from './agents.controller.js';
 import {
   agentParamsSchema,
+  checkAgentNameAvailabilityQuerySchema,
   createAgentSchema,
   listAgentsQuerySchema,
   replaceAgentActionsSchema,
@@ -32,6 +34,11 @@ agentsRouter.post(
   '/',
   validate({ params: workspaceParamsSchema, body: createAgentSchema }),
   createAgentHandler,
+);
+agentsRouter.get(
+  '/name-availability',
+  validate({ params: workspaceParamsSchema, query: checkAgentNameAvailabilityQuerySchema }),
+  checkAgentNameAvailabilityHandler,
 );
 agentsRouter.get('/:agentId', validate({ params: agentParamsSchema }), getAgentByIdHandler);
 agentsRouter.patch(

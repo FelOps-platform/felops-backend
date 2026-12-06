@@ -4,13 +4,21 @@ import { getValidated } from '../../middleware/validate.js';
 import type { WorkspaceParamsInput } from '../workspaces/workspaces.schemas.js';
 import type {
   AgentParamsInput,
+  CheckAgentNameAvailabilityQueryInput,
   CreateAgentInput,
   ListAgentsQueryInput,
   ReplaceAgentActionsInput,
   ReplaceAgentKnowledgeInput,
   UpdateAgentInput,
 } from './agents.schemas.js';
-import { createAgent, deleteAgent, getAgent, listAgents, updateAgent } from './agents.service.js';
+import {
+  checkAgentNameAvailability,
+  createAgent,
+  deleteAgent,
+  getAgent,
+  listAgents,
+  updateAgent,
+} from './agents.service.js';
 import {
   replaceAgentActions,
   replaceAgentKnowledge,
@@ -29,6 +37,25 @@ export async function listAgentsHandler(_req: Request, res: Response): Promise<v
   res.status(200).json(result);
 }
 
+export async function checkAgentNameAvailabilityHandler(
+  _req: Request,
+  res: Response,
+): Promise<void> {
+  const { userId } = getAuthUser(res);
+  const { params, query } = getValidated<
+    unknown,
+    CheckAgentNameAvailabilityQueryInput,
+    WorkspaceParamsInput
+  >(res);
+  const result = await checkAgentNameAvailability({
+    userId,
+    workspaceId: params.workspaceId,
+    name: query.name,
+    excludeAgentId: query.exclude_agent_id,
+  });
+  res.status(200).json({ data: result });
+}
+
 export async function createAgentHandler(_req: Request, res: Response): Promise<void> {
   const { userId } = getAuthUser(res);
   const { params, body } = getValidated<CreateAgentInput, unknown, WorkspaceParamsInput>(res);
@@ -37,7 +64,7 @@ export async function createAgentHandler(_req: Request, res: Response): Promise<
     workspaceId: params.workspaceId,
     name: body.name,
     instructions: body.instructions,
-    toolKeys: body.toolKeys,
+    actions: body.actions,
     sourceIds: body.sourceIds,
   });
   res.status(201).json({ data: agent });
@@ -74,7 +101,7 @@ export async function replaceAgentActionsHandler(_req: Request, res: Response): 
     userId,
     workspaceId: params.workspaceId,
     agentId: params.agentId,
-    toolKeys: body.toolKeys,
+    actions: body.actions,
   });
   res.status(200).json({ data: assignedActions });
 }

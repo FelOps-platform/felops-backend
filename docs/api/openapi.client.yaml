@@ -708,6 +708,65 @@ paths:
         "413": *a2
         "422": *a4
         "500": *a3
+  /workspaces/{workspaceId}/agents/name-availability:
+    get:
+      tags:
+        - Agents
+      summary: Check whether an agent name is available in a workspace
+      description: Checks whether a trimmed agent name is unused in the workspace. Pass exclude_agent_id
+        when editing an existing agent to ignore its own current name.
+      operationId: checkAgentNameAvailability
+      security:
+        - userAccessToken: []
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+        - name: name
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 50
+        - name: exclude_agent_id
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+      responses:
+        "200":
+          description: Name availability check result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentNameAvailabilityResponse"
+              example:
+                data:
+                  available: true
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          description: Resource not found or caller lacks access
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: NOT_FOUND
+                  details:
+                    - resource: workspace
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /workspaces/{workspaceId}/agents/{agentId}:
     get:
       tags:
@@ -905,8 +964,9 @@ paths:
       tags:
         - Agents
       summary: Replace assigned actions for an agent
-      description: Validates newly added tool keys against enabled workspace actions, removes unchecked
-        enabled actions, and preserves locked (disabled, unavailable, or unknown) grants.
+      description: Validates newly added actions against enabled workspace actions, stores or updates
+        requiresApproval on enabled grants, removes unchecked enabled actions, and preserves locked
+        (disabled, unavailable, or unknown) grants and their approval flags.
       operationId: replaceAgentActions
       security:
         - userAccessToken: []
@@ -932,8 +992,9 @@ paths:
             schema:
               $ref: "#/components/schemas/ReplaceAgentActionsRequest"
             example:
-              toolKeys:
-                - vondera__get_product
+              actions:
+                - toolKey: vondera__get_product
+                  requiresApproval: false
       responses:
         "200":
           description: Final assigned actions sorted by toolKey ascending
@@ -1421,6 +1482,19 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/AgentAssignedAction"
+    AgentNameAvailabilityResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          required:
+            - available
+          properties:
+            available:
+              type: boolean
+              example: true
     AgentAssignedSourcesResponse:
       type: object
       required:
@@ -1553,12 +1627,21 @@ components:
           type: string
           minLength: 1
           maxLength: 8000
-        toolKeys:
+        actions:
           type: array
           items:
-            type: string
-            minLength: 1
-            maxLength: 100
+            type: object
+            properties:
+              toolKey:
+                type: string
+                minLength: 1
+                maxLength: 100
+              requiresApproval:
+                type: boolean
+            required:
+              - toolKey
+              - requiresApproval
+            additionalProperties: false
         sourceIds:
           type: array
           items:
@@ -1586,14 +1669,23 @@ components:
     ReplaceAgentActionsRequest:
       type: object
       properties:
-        toolKeys:
+        actions:
           type: array
           items:
-            type: string
-            minLength: 1
-            maxLength: 100
+            type: object
+            properties:
+              toolKey:
+                type: string
+                minLength: 1
+                maxLength: 100
+              requiresApproval:
+                type: boolean
+            required:
+              - toolKey
+              - requiresApproval
+            additionalProperties: false
       required:
-        - toolKeys
+        - actions
       additionalProperties: false
     ReplaceAgentKnowledgeRequest:
       type: object

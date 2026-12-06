@@ -28,7 +28,7 @@ Definitions for integrations, built-in actions, and channel types live in code. 
 | Actions | action, catalog, workspace setting | `GET .../actions`, `GET .../actions/{tool_key}`, `PUT .../actions/{tool_key}/availability`, agent grants |
 | Knowledge | source, ingestion | `GET/POST /workspaces/{workspace_id}/knowledge`, `GET/DELETE .../knowledge/{source_id}`, `POST .../knowledge/{source_id}/retry` |
 | Channels | channel instance, agent assignment | `GET/POST /workspaces/{workspace_id}/channels`, `GET/PATCH .../channels/{channel_id}` |
-| Agents | agent, knowledge selection, action grant | `GET/POST /workspaces/{workspace_id}/agents`, `GET/PATCH/DELETE .../agents/{agent_id}`, `PUT .../agents/{agent_id}/actions`, `PUT .../agents/{agent_id}/knowledge` |
+| Agents | agent, knowledge selection, action grant | `GET/POST /workspaces/{workspace_id}/agents`, `GET .../agents/name-availability`, `GET/PATCH/DELETE .../agents/{agent_id}`, `PUT .../agents/{agent_id}/actions`, `PUT .../agents/{agent_id}/knowledge` |
 | Executions | execution | workspace and agent execution history |
 | Approvals | approval | agent approval list, decision |
 | Internal | tool call, catalog, webhook | `POST /internal/.../tools/call`, `GET /internal/catalog`, `POST /webhooks/ai` |
@@ -138,15 +138,15 @@ Auth uses `401 INVALID_CREDENTIALS`, `401 SESSION_EXPIRED`, and `403 EMAIL_NOT_V
 ## 7. Agent rules
 
 - Creation steps: Basic information → Assign Actions → Configure Knowledge → Review & save.
-- Creation fields: name and instructions. The list shows an instruction summary.
+- Creation fields: name and instructions. The list shows an instruction summary. `GET /workspaces/{workspace_id}/agents/name-availability?name=&exclude_agent_id=` checks workspace-scoped name availability (`{ "data": { "available": boolean } }`) before submit.
 - Knowledge is configured in step 3 and can be edited later. Agents select workspace sources only; they cannot upload their own.
 - Channels are configured separately.
-- Agent action grants carry `requiresApproval` resolved from workspace policy. Policy configuration is outside this outline; the action assignment flow does not edit approval flags.
+- Agent action grants carry per-agent `requiresApproval` flags configured during agent creation and action assignment.
 - The Backend sends `agent_config` on every AI turn and approval decision, including selected workspace source IDs. The AI Service does not store it.
 - Agent action grants reference `tool_key` values from the code catalog. The frontend maps tool keys and integration keys to localized display text.
 - Agent detail returns full `assignedActions` and `assignedSources` for display and assignment state.
 - The action assignment flow loads the paginated workspace actions list, marks rows from agent detail's assigned actions, and does not append duplicate assigned rows. During creation, it uses the same workspace list and keeps selections locally.
-- Action assignment `PUT` accepts `{ "toolKeys": [...] }`, validates newly selected actions, preserves locked grants, and returns the final assigned actions.
+- Agent creation accepts optional `actions: [{ toolKey, requiresApproval }]`, and action assignment `PUT` accepts `{ "actions": [{ "toolKey", "requiresApproval" }] }`, validates newly selected actions, updates `requiresApproval` on enabled grants, preserves locked grants and their approval flags, and returns the final assigned actions.
 - Agent grants are kept when a workspace action is disabled or unavailable. Disabled and unavailable tools are omitted from `agent_config`.
 
 ## 8. Knowledge rules

@@ -2,7 +2,7 @@
 
 An agent combines instructions, actions, knowledge, and approval requirements.
 
-> **Status:** Implemented for all 7 workspace-scoped CRUD and assignment endpoints (`api/src/modules/agents/`, synced to `docs/api/openapi.client.yaml`). Turn configuration (`agent_config`) assembly remains planned for the AI turns sprint.
+> **Status:** Implemented for all 8 workspace-scoped CRUD, name-availability, and assignment endpoints (`api/src/modules/agents/`, synced to `docs/api/openapi.client.yaml`). Turn configuration (`agent_config`) assembly remains planned for the AI turns sprint.
 
 Action availability is owned by [Actions](actions.md); source readiness by [Knowledge](knowledge.md); approval decisions by [Approvals](approvals.md).
 
@@ -22,9 +22,9 @@ Action availability is owned by [Actions](actions.md); source readiness by [Know
 
 - **Where:** Agents page.
 - **Flow:**
-  1. **Basic information.** The user enters Agent name and Instructions. Both are required.
+  1. **Basic information.** The user enters Agent name and Instructions. Both are required. The frontend may check name uniqueness before continuing via `GET /workspaces/{workspace_id}/agents/name-availability?name=` (optionally passing `exclude_agent_id` when editing).
   2. **Assign Actions.** The frontend sends `GET /workspaces/{workspace_id}/actions?page=1&limit=20&search=` and lists all workspace actions.
-  3. The user selects actions. `Unavailable` actions stay visible but disabled. The frontend keeps the selected tool keys locally.
+  3. The user selects actions and sets each selected action's Approval toggle (`requiresApproval`). `Unavailable` actions stay visible with selection and approval controls disabled. The frontend keeps the selected actions and approval flags locally.
   4. **Configure Knowledge.** The frontend sends `GET /workspaces/{workspace_id}/knowledge?page=1&limit=20&search=&type=&status=` and lists all workspace sources.
   5. The user selects `Ready` sources. `Processing` and `Failed` sources stay visible but disabled. The frontend keeps the selected source IDs locally.
   6. **Review & save.** The frontend shows the selected action and source counts.
@@ -65,8 +65,8 @@ Action availability is owned by [Actions](actions.md); source readiness by [Know
   2. The frontend uses each action's `toolKey` as the selected key.
   3. The frontend sends `GET /workspaces/{workspace_id}/actions?page=1&limit=20&search=&integration_key=&availability=`.
   4. The frontend renders one flat list of workspace actions. Rows matching an assigned `toolKey` are checked, not duplicated.
-  5. The user selects the actions the agent may request.
-  6. The frontend sends `PUT /workspaces/{workspace_id}/agents/{agent_id}/actions` with the full `toolKeys` set.
+  5. The user selects the actions the agent may request and toggles `requiresApproval` for enabled actions.
+  6. The frontend sends `PUT /workspaces/{workspace_id}/agents/{agent_id}/actions` with the full `actions` set (`[{ toolKey, requiresApproval }]`). Locked (`disabled`, `unavailable`, or unknown) grants keep both their assignment and stored `requiresApproval` unchanged.
   7. The Backend returns the final assigned actions.
 - **Errors:**
   - `404 NOT_FOUND`: the workspace or agent does not exist.
@@ -118,7 +118,7 @@ The Backend sends the current `agent_config` with every turn and approval decisi
 }
 ```
 
-The Backend sends Instructions as `instructions.role`. `language_constraints`, `locale`, and `response_format` use defaults because the creation form does not expose them. Tool approval flags come from workspace policy.
+The Backend sends Instructions as `instructions.role`. `language_constraints`, `locale`, and `response_format` use defaults because the creation form does not expose them. Tool approval flags come from each agent's action grants.
 
 The AI Service stores no agent configuration. Edits apply to the next message. The Backend rechecks grants and integration connection status when a tool executes.
 

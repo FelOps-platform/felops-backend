@@ -22,11 +22,12 @@ import {
   listWorkspaceActionSettings,
   listWorkspaceIntegrationStatuses,
   lockAgentById,
+  updateAgentActionGrantApprovals,
 } from '../agents.repository.js';
 import type { AgentActionGrantRecord } from '../agents.repository.js';
 
 export interface AssignmentValidationDetail {
-  field: 'toolKeys' | 'sourceIds';
+  field: 'actions' | 'sourceIds';
   code: 'invalid_action' | 'invalid_source';
   params: Record<string, unknown>;
 }
@@ -72,14 +73,17 @@ export async function loadAgentAssignedSources(
 }
 
 export async function validateNewActionGrants(
-  input: { workspaceId: number; toolKeys: string[] },
+  input: { workspaceId: number; actions: NewActionGrant[] },
   tx: DbExecutor = getDb(),
-): Promise<{ grants: NewActionGrant[]; errors: AssignmentValidationDetail[] }> {
-  if (input.toolKeys.length === 0) {
-    return { grants: [], errors: [] };
+): Promise<AssignmentValidationDetail[]> {
+  if (input.actions.length === 0) {
+    return [];
   }
-  const context = await loadWorkspaceActionContext(input, tx);
-  return collectNewActionValidation(input.toolKeys, context);
+  const context = await loadWorkspaceActionContext(
+    { workspaceId: input.workspaceId, toolKeys: input.actions.map((action) => action.toolKey) },
+    tx,
+  );
+  return collectNewActionValidation(input.actions, context);
 }
 
 export async function validateNewKnowledgeSources(
@@ -117,38 +121,45 @@ export async function replaceAgentActions(input: {
   userId: number;
   workspaceId: number;
   agentId: number;
-  toolKeys: string[];
+  actions: NewActionGrant[];
 }): Promise<AgentAssignedActionDto[]> {
   return getDb().transaction(async (tx) => {
     await assertLockedOwnedAgent(input, tx);
 
     const existingGrants = await listAgentActionGrants(input.agentId, tx);
-    const requestedSet = new Set(input.toolKeys);
-    const existingKeys = new Set(existingGrants.map((grant) => grant.toolKey));
-    const addedKeys = [...requestedSet].filter((toolKey) => !existingKeys.has(toolKey));
+    const existingByKey = new Map(existingGrants.map((grant) => [grant.toolKey, grant]));
+    const requestedByKey = new Map(input.actions.map((action) => [action.toolKey, action]));
+    const addedActions = input.actions.filter((action) => !existingByKey.has(action.toolKey));
 
-    const allToolKeys = [...new Set([...existingKeys, ...addedKeys])];
+    const allToolKeys = [...new Set([...existingByKey.keys(), ...requestedByKey.keys()])];
     const context = await loadWorkspaceActionContext(
       { workspaceId: input.workspaceId, toolKeys: allToolKeys },
       tx,
     );
 
-    const { grants: grantsToInsert, errors } = collectNewActionValidation(addedKeys, context);
+    const errors = collectNewActionValidation(addedActions, context);
     if (errors.length > 0) {
       throw new UnprocessableEntityError('Invalid action assignments', 'VALIDATION_ERROR', errors);
     }
 
-    // Only enabled grants may be unchecked; disabled, unavailable, and unknown grants stay locked.
-    const toRemove = existingGrants
-      .filter(
-        (grant) =>
-          !requestedSet.has(grant.toolKey) &&
-          deriveActionState(grant.toolKey, context).availability === 'enabled',
-      )
-      .map((grant) => grant.toolKey);
+    // Only enabled grants may be unchecked or have requiresApproval updated; disabled, unavailable, and unknown grants stay locked.
+    const toRemove: string[] = [];
+    const toUpdate: NewActionGrant[] = [];
+    for (const grant of existingGrants) {
+      if (deriveActionState(grant.toolKey, context).availability !== 'enabled') {
+        continue;
+      }
+      const requested = requestedByKey.get(grant.toolKey);
+      if (!requested) {
+        toRemove.push(grant.toolKey);
+      } else if (requested.requiresApproval !== grant.requiresApproval) {
+        toUpdate.push({ toolKey: grant.toolKey, requiresApproval: requested.requiresApproval });
+      }
+    }
 
     await deleteAgentActionGrants({ agentId: input.agentId, toolKeys: toRemove }, tx);
-    await insertAgentActionGrants({ agentId: input.agentId, grants: grantsToInsert }, tx);
+    await updateAgentActionGrantApprovals({ agentId: input.agentId, grants: toUpdate }, tx);
+    await insertAgentActionGrants({ agentId: input.agentId, grants: addedActions }, tx);
 
     const finalGrants = await listAgentActionGrants(input.agentId, tx);
     return mapGrantsToDtos(finalGrants, context);
@@ -250,30 +261,23 @@ async function loadWorkspaceActionContext(
 }
 
 function collectNewActionValidation(
-  addedToolKeys: string[],
+  addedActions: NewActionGrant[],
   context: WorkspaceActionContext,
-): { grants: NewActionGrant[]; errors: AssignmentValidationDetail[] } {
-  const grants: NewActionGrant[] = [];
+): AssignmentValidationDetail[] {
   const errors: AssignmentValidationDetail[] = [];
 
-  for (const toolKey of addedToolKeys) {
-    const state = deriveActionState(toolKey, context);
-    const catalogEntry = context.catalog.get(toolKey);
-    if (state.invalidReason || !catalogEntry) {
+  for (const action of addedActions) {
+    const state = deriveActionState(action.toolKey, context);
+    if (state.invalidReason) {
       errors.push({
-        field: 'toolKeys',
+        field: 'actions',
         code: 'invalid_action',
-        params: { toolKey, reason: state.invalidReason ?? 'unknown' },
+        params: { toolKey: action.toolKey, reason: state.invalidReason },
       });
-      continue;
     }
-    grants.push({
-      toolKey,
-      requiresApproval: catalogEntry.defaultRequiresApproval,
-    });
   }
 
-  return { grants, errors };
+  return errors;
 }
 
 function deriveActionState(toolKey: string, context: WorkspaceActionContext): DerivedActionState {

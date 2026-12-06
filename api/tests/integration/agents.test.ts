@@ -61,7 +61,7 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
       token: string;
       name?: string;
       instructions?: string;
-      toolKeys?: string[];
+      actions?: Array<{ toolKey: string; requiresApproval: boolean }>;
       sourceIds?: number[];
     },
   ) {
@@ -73,7 +73,7 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
         {
           name: input.name ?? 'Support Bot',
           instructions: input.instructions ?? 'Help customers.',
-          ...(input.toolKeys ? { toolKeys: input.toolKeys } : {}),
+          ...(input.actions ? { actions: input.actions } : {}),
           ...(input.sourceIds ? { sourceIds: input.sourceIds } : {}),
         },
       ],
@@ -162,11 +162,15 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
       const endpoints: Array<{ label: string; req: RequestCase }> = [
         { label: 'GET /agents', req: ['get', base] },
         { label: 'POST /agents', req: ['post', base, { name: 'Bot', instructions: 'Help.' }] },
+        {
+          label: 'GET /agents/name-availability',
+          req: ['get', `${base}/name-availability?name=Bot`],
+        },
         { label: 'GET /agents/:agentId', req: ['get', `${base}/${agent.id}`] },
         { label: 'PATCH /agents/:agentId', req: ['patch', `${base}/${agent.id}`, { name: 'New' }] },
         {
           label: 'PUT /agents/:agentId/actions',
-          req: ['put', `${base}/${agent.id}/actions`, { toolKeys: [] }],
+          req: ['put', `${base}/${agent.id}/actions`, { actions: [] }],
         },
         {
           label: 'PUT /agents/:agentId/knowledge',
@@ -215,7 +219,7 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
           label: 'PUT /agents/:agentId/actions',
           method: 'put',
           suffix: '/actions',
-          body: { toolKeys: [] },
+          body: { actions: [] },
         },
         {
           label: 'PUT /agents/:agentId/knowledge',
@@ -278,6 +282,17 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
         method: 'patch',
         buildPath: (ws, id) => `/api/v1/workspaces/${ws}/agents/${id}`,
         body: {},
+      },
+      {
+        label: 'duplicate toolKey entries (custom refine)',
+        method: 'put',
+        buildPath: (ws, id) => `/api/v1/workspaces/${ws}/agents/${id}/actions`,
+        body: {
+          actions: [
+            { toolKey: 'vondera__get_product', requiresApproval: true },
+            { toolKey: 'vondera__get_product', requiresApproval: false },
+          ],
+        },
       },
     ])('rejects $label with 422 VALIDATION_ERROR', async ({ method, buildPath, body }) => {
       const app = createApp();
@@ -401,6 +416,47 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
       expect(Date.parse(finalDetail.body.data.updatedAt)).toBeGreaterThan(
         initialTimestamp.getTime(),
       );
+    });
+
+    it('checks workspace-scoped agent name availability with trimming and exclude_agent_id', async () => {
+      const app = createApp();
+      const owner = await seedOwner({ email: 'hana@acm.com', workspaceName: 'Workspace A' });
+      const wsB = await insertWorkspace({ ownerId: owner.user.id, name: 'Workspace B' });
+      const baseA = `/api/v1/workspaces/${owner.workspace.id}/agents`;
+      const baseB = `/api/v1/workspaces/${wsB.id}/agents`;
+
+      const sales = await createAgentViaApi(app, {
+        workspaceId: owner.workspace.id,
+        token: owner.token,
+        name: 'Sales Agent',
+      });
+      const billing = await createAgentViaApi(app, {
+        workspaceId: owner.workspace.id,
+        token: owner.token,
+        name: 'Billing Agent',
+      });
+
+      const cases: Array<[label: string, url: string, expected: boolean]> = [
+        ['unused', `${baseA}/name-availability?name=Support%20Agent`, true],
+        ['taken trimmed', `${baseA}/name-availability?name=%20Sales%20Agent%20`, false],
+        ['other workspace', `${baseB}/name-availability?name=Sales%20Agent`, true],
+        [
+          'exclude self',
+          `${baseA}/name-availability?name=Sales%20Agent&exclude_agent_id=${sales.id}`,
+          true,
+        ],
+        [
+          'exclude other',
+          `${baseA}/name-availability?name=Sales%20Agent&exclude_agent_id=${billing.id}`,
+          false,
+        ],
+      ];
+
+      for (const [label, url, expected] of cases) {
+        const res = await send(app, ['get', url], owner.token);
+        expect(res.status, label).toBe(200);
+        expect(res.body, label).toEqual({ data: { available: expected } });
+      }
     });
   });
 
@@ -696,7 +752,11 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
           {
             name: 'Rollback Agent',
             instructions: 'Should not persist.',
-            toolKeys: ['vondera__disabled_op', 'shopify__list_orders', 'ghost__tool'],
+            actions: [
+              { toolKey: 'vondera__disabled_op', requiresApproval: false },
+              { toolKey: 'shopify__list_orders', requiresApproval: true },
+              { toolKey: 'ghost__tool', requiresApproval: false },
+            ],
             sourceIds: [processingSource.id, foreignSource.id],
           },
         ],
@@ -707,17 +767,17 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
       expect(res.body.error.details).toEqual([
         {
-          field: 'toolKeys',
+          field: 'actions',
           code: 'invalid_action',
           params: { toolKey: 'vondera__disabled_op', reason: 'disabled' },
         },
         {
-          field: 'toolKeys',
+          field: 'actions',
           code: 'invalid_action',
           params: { toolKey: 'shopify__list_orders', reason: 'unavailable' },
         },
         {
-          field: 'toolKeys',
+          field: 'actions',
           code: 'invalid_action',
           params: { toolKey: 'ghost__tool', reason: 'unknown' },
         },
@@ -737,7 +797,7 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
       ).toEqual([]);
     });
 
-    it('deduplicates valid initial assignments and returns sorted actions and newest-first sources', async () => {
+    it('stores per-action requiresApproval flags and returns sorted actions and newest-first sources', async () => {
       const app = createApp();
       const owner = await seedOwner({ email: 'hana@acm.com' });
 
@@ -764,7 +824,11 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
         workspaceId: owner.workspace.id,
         token: owner.token,
         name: 'Ops Agent',
-        toolKeys: ['vondera__get_product', 'vondera__create_order', 'vondera__get_product'],
+        // Explicitly flip both flags opposite to catalog defaults to verify caller control.
+        actions: [
+          { toolKey: 'vondera__get_product', requiresApproval: true },
+          { toolKey: 'vondera__create_order', requiresApproval: false },
+        ],
         sourceIds: [srcUrl.id, srcPdf.id, srcUrl.id],
       });
 
@@ -773,13 +837,13 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
           toolKey: 'vondera__create_order',
           integrationKey: 'vondera',
           availability: 'enabled',
-          requiresApproval: true,
+          requiresApproval: false,
         },
         {
           toolKey: 'vondera__get_product',
           integrationKey: 'vondera',
           availability: 'enabled',
-          requiresApproval: false,
+          requiresApproval: true,
         },
       ]);
       expect(created.assignedSources).toMatchObject([
@@ -833,7 +897,10 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
         workspaceId: owner.workspace.id,
         token: owner.token,
         name: 'Ops Agent',
-        toolKeys: ['vondera__get_product', 'vondera__create_order'],
+        actions: [
+          { toolKey: 'vondera__get_product', requiresApproval: false },
+          { toolKey: 'vondera__create_order', requiresApproval: true },
+        ],
         sourceIds: [srcUrl.id, srcPdf.id],
       });
 
@@ -923,7 +990,6 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
       await getDb()
         .insert(agentsActions)
         .values([
-          // Custom requiresApproval: true (catalog default is false) must survive PUT untouched.
           { agentId: agent.id, toolKey: 'vondera__a_keep', requiresApproval: true },
           { agentId: agent.id, toolKey: 'vondera__b_remove', requiresApproval: false },
           { agentId: agent.id, toolKey: 'vondera__d_disabled', requiresApproval: false },
@@ -934,36 +1000,7 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
       return { owner, agent, base };
     }
 
-    it('rejects unknown or unconnected toolKeys with per-item validation details', async () => {
-      const app = createApp();
-      const { owner, agent, base } = await seedLockedActionsScenario(app);
-
-      const res = await send(
-        app,
-        [
-          'put',
-          `${base}/${agent.id}/actions`,
-          { toolKeys: ['vondera__a_keep', 'unlisted__tool', 'stripe__f_unconnected'] },
-        ],
-        owner.token,
-      );
-
-      expect(res.status).toBe(422);
-      expect(res.body.error.details).toEqual([
-        {
-          field: 'toolKeys',
-          code: 'invalid_action',
-          params: { toolKey: 'unlisted__tool', reason: 'unknown' },
-        },
-        {
-          field: 'toolKeys',
-          code: 'invalid_action',
-          params: { toolKey: 'stripe__f_unconnected', reason: 'unavailable' },
-        },
-      ]);
-    });
-
-    it('allows re-submitting already-assigned locked grants without triggering 422', async () => {
+    it('rejects unknown or unconnected actions with per-item validation details', async () => {
       const app = createApp();
       const { owner, agent, base } = await seedLockedActionsScenario(app);
 
@@ -973,23 +1010,32 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
           'put',
           `${base}/${agent.id}/actions`,
           {
-            toolKeys: [
-              'vondera__a_keep',
-              'vondera__b_remove',
-              'vondera__d_disabled',
-              'shopify__e_invalid',
-              'legacy__unknown',
+            actions: [
+              { toolKey: 'vondera__a_keep', requiresApproval: true },
+              { toolKey: 'unlisted__tool', requiresApproval: false },
+              { toolKey: 'stripe__f_unconnected', requiresApproval: true },
             ],
           },
         ],
         owner.token,
       );
 
-      expect(res.status).toBe(200);
-      expect(res.body.data).toHaveLength(5);
+      expect(res.status).toBe(422);
+      expect(res.body.error.details).toEqual([
+        {
+          field: 'actions',
+          code: 'invalid_action',
+          params: { toolKey: 'unlisted__tool', reason: 'unknown' },
+        },
+        {
+          field: 'actions',
+          code: 'invalid_action',
+          params: { toolKey: 'stripe__f_unconnected', reason: 'unavailable' },
+        },
+      ]);
     });
 
-    it('replaces enabled actions while preserving locked grants and custom requiresApproval flags', async () => {
+    it('allows re-submitting locked grants without changing their requiresApproval', async () => {
       const app = createApp();
       const { owner, agent, base } = await seedLockedActionsScenario(app);
 
@@ -998,7 +1044,50 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
         [
           'put',
           `${base}/${agent.id}/actions`,
-          { toolKeys: ['vondera__a_keep', 'vondera__c_add', 'vondera__c_add'] },
+          {
+            actions: [
+              { toolKey: 'vondera__a_keep', requiresApproval: true },
+              { toolKey: 'vondera__b_remove', requiresApproval: false },
+              // Attempt to flip locked grants; stored flags must remain untouched.
+              { toolKey: 'vondera__d_disabled', requiresApproval: true },
+              { toolKey: 'shopify__e_invalid', requiresApproval: true },
+              { toolKey: 'legacy__unknown', requiresApproval: false },
+            ],
+          },
+        ],
+        owner.token,
+      );
+
+      expect(res.status).toBe(200);
+      expect(
+        res.body.data.map((a: { toolKey: string; requiresApproval: boolean }) => [
+          a.toolKey,
+          a.requiresApproval,
+        ]),
+      ).toEqual([
+        ['legacy__unknown', true],
+        ['shopify__e_invalid', false],
+        ['vondera__a_keep', true],
+        ['vondera__b_remove', false],
+        ['vondera__d_disabled', false],
+      ]);
+    });
+
+    it('replaces enabled actions, toggles requiresApproval in both directions, and preserves omitted locked grants', async () => {
+      const app = createApp();
+      const { owner, agent, base } = await seedLockedActionsScenario(app);
+
+      const res = await send(
+        app,
+        [
+          'put',
+          `${base}/${agent.id}/actions`,
+          {
+            actions: [
+              { toolKey: 'vondera__a_keep', requiresApproval: false },
+              { toolKey: 'vondera__c_add', requiresApproval: false },
+            ],
+          },
         ],
         owner.token,
       );
@@ -1021,13 +1110,13 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
           toolKey: 'vondera__a_keep',
           integrationKey: 'vondera',
           availability: 'enabled',
-          requiresApproval: true,
+          requiresApproval: false,
         },
         {
           toolKey: 'vondera__c_add',
           integrationKey: 'vondera',
           availability: 'enabled',
-          requiresApproval: true,
+          requiresApproval: false,
         },
         {
           toolKey: 'vondera__d_disabled',
@@ -1036,6 +1125,26 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
           requiresApproval: false,
         },
       ]);
+
+      const toggledOn = await send(
+        app,
+        [
+          'put',
+          `${base}/${agent.id}/actions`,
+          {
+            actions: [
+              { toolKey: 'vondera__a_keep', requiresApproval: true },
+              { toolKey: 'vondera__c_add', requiresApproval: false },
+            ],
+          },
+        ],
+        owner.token,
+      );
+      expect(toggledOn.status).toBe(200);
+      expect(
+        toggledOn.body.data.find((a: { toolKey: string }) => a.toolKey === 'vondera__a_keep')
+          ?.requiresApproval,
+      ).toBe(true);
     });
 
     it('prioritizes invalid integration status over workspace-disabled overrides', async () => {

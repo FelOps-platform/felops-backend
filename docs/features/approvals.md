@@ -1,10 +1,10 @@
 # Approvals
 
-Approvals gate actions that workspace policy flags for review before execution.
+Approvals gate actions whose agent action grant requires review before execution.
 
 > **Status:** Planned design. No API behavior is implemented unless source code proves otherwise.
 
-Approval requirements originate from workspace policy and agent grants in [Actions](actions.md) and [Agents](agents.md).
+Approval requirements originate from agent action grants configured in [Agents](agents.md) (with workspace availability owned by [Actions](actions.md)).
 
 ## 1. Workflows
 

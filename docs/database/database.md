@@ -69,7 +69,7 @@ The canonical table, column, enum, and relationship definitions live in [schema.
 ### Settings and assignments
 
 - `workspace_action_settings` is sparse. A missing row means the action is enabled by default.
-- `agents_actions` stores the agent's granted tool keys and resolved `requires_approval` flag. Policy configuration is outside the current API outline.
+- `agents_actions` stores the agent's granted tool keys and per-agent `requires_approval` flag configured during action assignment.
 - `agents_knowledge_sources` stores agent-to-source assignments. Sources remain workspace-wide.
 
 ### Channels
