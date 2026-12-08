@@ -1,3 +1,4 @@
+import { createReadStream } from 'node:fs';
 import { v2 as cloudinary } from 'cloudinary';
 import type { EnvConfig } from '../../config/env.js';
 import { ServiceUnavailableError } from '../../errors/app-error.js';
@@ -7,10 +8,15 @@ export type ObjectStorageConfig = Pick<
   'CLOUDINARY_CLOUD_NAME' | 'CLOUDINARY_API_KEY' | 'CLOUDINARY_API_SECRET'
 >;
 
-export interface PutObjectInput {
-  key: string;
-  body: Buffer;
-}
+export type PutObjectInput =
+  | {
+      key: string;
+      body: Buffer;
+    }
+  | {
+      key: string;
+      filePath: string;
+    };
 
 export interface CreatePresignedDownloadUrlInput {
   key: string;
@@ -42,7 +48,7 @@ export async function putObject(input: PutObjectInput): Promise<void> {
   assertObjectStorageInitialized();
 
   try {
-    await uploadRawBuffer(input.key, input.body);
+    await uploadRawObject(input);
   } catch (err) {
     throw storageUnavailable('Object storage upload failed', err);
   }
@@ -105,13 +111,13 @@ function assertObjectStorageInitialized(): void {
   }
 }
 
-function uploadRawBuffer(key: string, body: Buffer): Promise<void> {
+function uploadRawObject(input: PutObjectInput): Promise<void> {
   return new Promise<void>((resolve, reject) => {
-    const stream = cloudinary.uploader.upload_stream(
+    const uploadStream = cloudinary.uploader.upload_stream(
       {
         resource_type: CLOUDINARY_RESOURCE_TYPE,
         type: CLOUDINARY_DELIVERY_TYPE,
-        public_id: key,
+        public_id: input.key,
         overwrite: false,
         timeout: UPLOAD_TIMEOUT_MS,
       },
@@ -124,8 +130,19 @@ function uploadRawBuffer(key: string, body: Buffer): Promise<void> {
       },
     );
 
-    stream.once('error', reject);
-    stream.end(body);
+    uploadStream.once('error', reject);
+
+    if ('body' in input) {
+      uploadStream.end(input.body);
+      return;
+    }
+
+    const fileStream = createReadStream(input.filePath);
+    fileStream.once('error', (err) => {
+      uploadStream.destroy(err);
+      reject(err);
+    });
+    fileStream.pipe(uploadStream);
   });
 }
 

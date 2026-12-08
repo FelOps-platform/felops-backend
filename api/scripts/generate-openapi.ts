@@ -28,11 +28,21 @@ import {
   verifyEmailSchema,
 } from '../src/modules/auth/auth.schemas.js';
 import {
+  KNOWLEDGE_AVAILABILITIES,
+  KNOWLEDGE_SOURCE_TYPES,
+  KNOWLEDGE_VALIDATION_CODES,
+  MAX_KNOWLEDGE_DESCRIPTION_LENGTH,
+  MAX_KNOWLEDGE_NAME_LENGTH,
+  MAX_KNOWLEDGE_SEARCH_LENGTH,
+  MAX_KNOWLEDGE_URL_LENGTH,
+} from '../src/modules/knowledge/knowledge.constants.js';
+import { createKnowledgeUrlSchema } from '../src/modules/knowledge/knowledge.schemas.js';
+import {
   aiWebhookEnvelopeSchema,
   ingestionStatusDataSchema,
 } from '../src/modules/webhooks/webhooks.schemas.js';
 import { createWorkspaceSchema } from '../src/modules/workspaces/workspaces.schemas.js';
-import { PG_INT4_MAX } from '../src/shared/constants.js';
+import { DEFAULT_LIMIT, DEFAULT_PAGE, MAX_LIMIT, PG_INT4_MAX } from '../src/shared/pagination.js';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const CLIENT_OUTPUT_PATH = resolve(SCRIPT_DIR, '../../docs/api/openapi.client.yaml');
@@ -80,6 +90,27 @@ function inlineErrorContent(code: string) {
     'application/json': {
       schema: { $ref: '#/components/schemas/ErrorResponse' },
       example: { error: { code } },
+    },
+  };
+}
+
+function validationErrorResponse(
+  field: string,
+  code: string,
+  description = 'Semantic or schema validation failure',
+) {
+  return {
+    description,
+    content: {
+      'application/json': {
+        schema: { $ref: '#/components/schemas/ErrorResponse' },
+        example: {
+          error: {
+            code: 'VALIDATION_ERROR',
+            details: [{ field, code }],
+          },
+        },
+      },
     },
   };
 }
@@ -142,12 +173,67 @@ function workspaceOrAgentNotFound() {
   });
 }
 
+function workspaceOrKnowledgeSourceNotFound() {
+  return multiErrorResponse('Workspace or knowledge source not found', {
+    workspaceNotFound: {
+      summary: 'Workspace does not exist or caller is not the owner',
+      value: { error: { code: 'NOT_FOUND', details: [{ resource: 'workspace' }] } },
+    },
+    knowledgeSourceNotFound: {
+      summary: 'Knowledge source does not exist in this workspace',
+      value: { error: { code: 'NOT_FOUND', details: [{ resource: 'knowledge_source' }] } },
+    },
+  });
+}
+
+function knowledgeUpstreamUnavailable(services: Array<'storage' | 'ai_service'>) {
+  const examples: Record<string, { summary: string; value: Record<string, unknown> }> = {};
+  if (services.includes('ai_service')) {
+    examples.aiServiceUnavailable = {
+      summary: 'AI Service is unavailable',
+      value: { error: { code: 'UPSTREAM_UNAVAILABLE', details: [{ service: 'ai_service' }] } },
+    };
+  }
+  if (services.includes('storage')) {
+    examples.storageUnavailable = {
+      summary: 'Object storage is unavailable',
+      value: { error: { code: 'UPSTREAM_UNAVAILABLE', details: [{ service: 'storage' }] } },
+    };
+  }
+  return multiErrorResponse(
+    'Upstream dependency unavailable; the request can be retried',
+    examples,
+  );
+}
+
 function duplicateNameResponse() {
   return {
     description: 'An agent with this name already exists in the workspace',
     content: inlineErrorContent('DUPLICATE_NAME'),
   };
 }
+
+const sampleAuthSession = {
+  data: {
+    accessToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...',
+    user: {
+      id: 1,
+      name: 'Hana Ehab',
+      email: 'hana@acm.com',
+      isVerified: true,
+      createdAt: '2026-11-26T12:00:00.000Z',
+      updatedAt: '2026-11-26T12:01:00.000Z',
+    },
+  },
+};
+
+const sampleWorkspace = {
+  id: 1,
+  name: 'Acme Studio',
+  role: 'owner',
+  agentsCount: 2,
+  createdAt: '2026-11-26T12:00:00.000Z',
+};
 
 const sampleAgentDetail = {
   id: 1,
@@ -166,7 +252,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
       title: 'FelOps Backend Client API',
       version: '1.0.0',
       description:
-        'Client-facing REST API for FelOps. Covers implemented Health, Authentication, Workspace onboarding, and Agent management endpoints.',
+        'Client-facing REST API for FelOps. Covers implemented Health, Authentication, Workspace onboarding, Agent management, and Workspace Knowledge endpoints.',
     },
     servers: [
       { url: 'http://localhost:3000/api/v1', description: 'Local' },
@@ -180,6 +266,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
       },
       { name: 'Workspaces', description: 'Owner-scoped workspace onboarding and selection' },
       { name: 'Agents', description: 'Workspace-scoped AI agent configuration' },
+      { name: 'Knowledge', description: 'Workspace-scoped knowledge source library and ingestion' },
     ],
     paths: {
       '/health': {
@@ -330,7 +417,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
                   schema: { type: 'string' },
                 },
               },
-              content: jsonContent('AuthSessionResponse'),
+              content: jsonContent('AuthSessionResponse', structuredClone(sampleAuthSession)),
             },
             '401': {
               description: 'Invalid email or password',
@@ -360,7 +447,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
                   schema: { type: 'string' },
                 },
               },
-              content: jsonContent('AuthSessionResponse'),
+              content: jsonContent('AuthSessionResponse', structuredClone(sampleAuthSession)),
             },
             '401': {
               description:
@@ -557,6 +644,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
               content: inlineErrorContent('WORKSPACE_LIMIT_REACHED'),
             },
             ...commonErrors,
+            '422': validationErrorResponse('name', 'too_small'),
           },
         },
       },
@@ -570,11 +658,11 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
           responses: {
             '200': {
               description: 'Workspace detail',
-              content: jsonContent('WorkspaceResponse'),
+              content: jsonContent('WorkspaceResponse', { data: structuredClone(sampleWorkspace) }),
             },
             '401': errorResponseRef('Unauthenticated'),
             '404': errorResponseRef('NotFound'),
-            '422': errorResponseRef('ValidationError'),
+            '422': validationErrorResponse('workspaceId', 'invalid_type'),
             '500': errorResponseRef('InternalError'),
           },
         },
@@ -624,7 +712,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             },
             '401': errorResponseRef('Unauthenticated'),
             '404': notFoundResponse('workspace'),
-            '422': errorResponseRef('ValidationError'),
+            '422': validationErrorResponse('limit', 'too_big'),
             '500': errorResponseRef('InternalError'),
           },
         },
@@ -652,6 +740,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             '404': notFoundResponse('workspace'),
             '409': duplicateNameResponse(),
             ...commonErrors,
+            '422': validationErrorResponse('name', 'too_small'),
           },
         },
       },
@@ -706,7 +795,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             },
             '401': errorResponseRef('Unauthenticated'),
             '404': workspaceOrAgentNotFound(),
-            '422': errorResponseRef('ValidationError'),
+            '422': validationErrorResponse('agentId', 'invalid_type'),
             '500': errorResponseRef('InternalError'),
           },
         },
@@ -731,6 +820,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             '404': workspaceOrAgentNotFound(),
             '409': duplicateNameResponse(),
             ...commonErrors,
+            '422': validationErrorResponse('name', 'too_small'),
           },
         },
         delete: {
@@ -745,7 +835,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             '204': { description: 'Agent deleted' },
             '401': errorResponseRef('Unauthenticated'),
             '404': workspaceOrAgentNotFound(),
-            '422': errorResponseRef('ValidationError'),
+            '422': validationErrorResponse('agentId', 'invalid_type'),
             '500': errorResponseRef('InternalError'),
           },
         },
@@ -782,6 +872,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             '401': errorResponseRef('Unauthenticated'),
             '404': workspaceOrAgentNotFound(),
             ...commonErrors,
+            '422': validationErrorResponse('toolKeys', 'invalid_type'),
           },
         },
       },
@@ -817,6 +908,279 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             '401': errorResponseRef('Unauthenticated'),
             '404': workspaceOrAgentNotFound(),
             ...commonErrors,
+            '422': validationErrorResponse('sourceIds', 'invalid_type'),
+          },
+        },
+      },
+      '/workspaces/{workspaceId}/knowledge': {
+        get: {
+          tags: ['Knowledge'],
+          summary: 'List workspace knowledge sources',
+          description:
+            'Returns a paginated list of workspace knowledge sources ordered newest first, with optional name search, type filter, and status filter. Empty query values are treated as omitted.',
+          operationId: 'listKnowledgeSources',
+          security: [{ userAccessToken: [] }],
+          parameters: [
+            idPathParam('workspaceId'),
+            queryParam('page', {
+              type: 'integer',
+              minimum: 1,
+              maximum: PG_INT4_MAX,
+              default: DEFAULT_PAGE,
+            }),
+            queryParam('limit', {
+              type: 'integer',
+              minimum: 1,
+              maximum: MAX_LIMIT,
+              default: DEFAULT_LIMIT,
+            }),
+            queryParam('search', {
+              type: 'string',
+              maxLength: MAX_KNOWLEDGE_SEARCH_LENGTH,
+            }),
+            queryParam('type', {
+              type: 'string',
+              enum: [...KNOWLEDGE_SOURCE_TYPES],
+            }),
+            queryParam('status', {
+              type: 'string',
+              enum: [...KNOWLEDGE_AVAILABILITIES],
+            }),
+          ],
+          responses: {
+            '200': {
+              description: 'Paginated workspace knowledge sources',
+              content: jsonContent('KnowledgeListResponse', {
+                data: [
+                  {
+                    id: 101,
+                    name: 'Return Policy',
+                    description: 'Refund and return SLA rules',
+                    type: 'pdf',
+                    availability: 'ready',
+                    assignedAgentsCount: 2,
+                    createdAt: '2026-11-29T12:00:00.000Z',
+                    updatedAt: '2026-11-29T12:00:05.000Z',
+                  },
+                ],
+                meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': notFoundResponse('workspace'),
+            '422': validationErrorResponse('type', 'invalid_value'),
+            '500': errorResponseRef('InternalError'),
+          },
+        },
+        post: {
+          tags: ['Knowledge'],
+          summary: 'Create a workspace knowledge source',
+          description:
+            'Creates a workspace knowledge source from a public website URL (application/json or multipart/form-data) or an uploaded PDF, DOCX, or TXT file up to 10 MB (multipart/form-data). Provide either `url` or `file`, not both. Deduplicates by SHA-256 content hash per workspace and queues asynchronous ingestion in the AI Service.',
+          operationId: 'createKnowledgeSource',
+          security: [{ userAccessToken: [] }],
+          parameters: [idPathParam('workspaceId')],
+          requestBody: {
+            required: true,
+            description:
+              'Submit a public website URL via `application/json` (or `multipart/form-data`), or upload a PDF/DOCX/TXT file (≤ 10 MB) via `multipart/form-data`.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/CreateKnowledgeUrlRequest' },
+                example: {
+                  name: 'Help Center FAQ',
+                  description: 'Customer support FAQ articles',
+                  url: 'https://example.com/faq',
+                },
+              },
+              'multipart/form-data': {
+                schema: { $ref: '#/components/schemas/CreateKnowledgeMultipartRequest' },
+              },
+            },
+          },
+          responses: {
+            '202': {
+              description: 'Knowledge source accepted for asynchronous ingestion',
+              content: jsonContent('KnowledgeSourceSummaryResponse', {
+                data: {
+                  id: 102,
+                  name: 'Help Center FAQ',
+                  description: 'Customer support FAQ articles',
+                  type: 'url',
+                  availability: 'processing',
+                  assignedAgentsCount: 0,
+                  createdAt: '2026-11-29T12:10:00.000Z',
+                  updatedAt: '2026-11-29T12:10:00.000Z',
+                },
+              }),
+            },
+            '400': {
+              description: 'Malformed JSON or multipart/form-data request body',
+              content: inlineErrorContent('MALFORMED_REQUEST'),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': notFoundResponse('workspace'),
+            '409': {
+              description:
+                'A knowledge source with the same content already exists in this workspace',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ErrorResponse' },
+                  example: {
+                    error: {
+                      code: 'DUPLICATE_SOURCE',
+                      details: [
+                        {
+                          sourceId: 101,
+                          name: 'Return Policy',
+                          availability: 'ready',
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+            '413': {
+              description:
+                'Uploaded file exceeds the 10 MB limit (or JSON body exceeds the 100 KB limit)',
+              content: inlineErrorContent('PAYLOAD_TOO_LARGE'),
+            },
+            '422': multiErrorResponse(
+              'Validation failure (invalid fields, blocked/unreachable URL, empty or unsupported file)',
+              {
+                urlNotAllowed: {
+                  summary: 'Private, internal, or non-HTTP(S) URL blocked by SSRF policy',
+                  value: {
+                    error: {
+                      code: 'VALIDATION_ERROR',
+                      details: [{ field: 'url', code: 'url_not_allowed' }],
+                    },
+                  },
+                },
+                urlUnreachable: {
+                  summary: 'URL timed out (> 10s), exceeded 5 redirects, or returned non-2xx',
+                  value: {
+                    error: {
+                      code: 'VALIDATION_ERROR',
+                      details: [{ field: 'url', code: 'url_unreachable' }],
+                    },
+                  },
+                },
+                emptyFile: {
+                  summary: 'Uploaded file is 0 bytes',
+                  value: {
+                    error: {
+                      code: 'VALIDATION_ERROR',
+                      details: [{ field: 'file', code: 'empty_file' }],
+                    },
+                  },
+                },
+                unsupportedFileType: {
+                  summary: 'File signature does not match PDF, DOCX, or UTF-8 TXT',
+                  value: {
+                    error: {
+                      code: 'VALIDATION_ERROR',
+                      details: [{ field: 'file', code: 'unsupported_file_type' }],
+                    },
+                  },
+                },
+              },
+            ),
+            '500': errorResponseRef('InternalError'),
+            '502': errorResponseRef('UpstreamInvalidResponse'),
+            '503': knowledgeUpstreamUnavailable(['ai_service', 'storage']),
+          },
+        },
+      },
+      '/workspaces/{workspaceId}/knowledge/{sourceId}': {
+        get: {
+          tags: ['Knowledge'],
+          summary: 'Get knowledge source detail',
+          description:
+            'Returns full workspace knowledge source metadata, optional URL and ingestion error message, and assigned agents sorted by agent name.',
+          operationId: 'getKnowledgeSource',
+          security: [{ userAccessToken: [] }],
+          parameters: [idPathParam('workspaceId'), idPathParam('sourceId')],
+          responses: {
+            '200': {
+              description: 'Knowledge source detail',
+              content: jsonContent('KnowledgeSourceDetailResponse', {
+                data: {
+                  id: 101,
+                  name: 'Return Policy',
+                  description: 'Refund and return SLA rules',
+                  type: 'pdf',
+                  availability: 'ready',
+                  url: null,
+                  errorMessage: null,
+                  assignedAgentsCount: 1,
+                  assignedAgents: [{ id: 1, name: 'Customer Experience' }],
+                  createdAt: '2026-11-29T12:00:00.000Z',
+                  updatedAt: '2026-11-29T12:00:05.000Z',
+                },
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': workspaceOrKnowledgeSourceNotFound(),
+            '422': validationErrorResponse('sourceId', 'invalid_type'),
+            '500': errorResponseRef('InternalError'),
+          },
+        },
+        delete: {
+          tags: ['Knowledge'],
+          summary: 'Delete knowledge source',
+          description:
+            'Purges vectors in the AI Service first, then deletes the workspace knowledge source, cascades agent assignments, and best-effort deletes any stored file object.',
+          operationId: 'deleteKnowledgeSource',
+          security: [{ userAccessToken: [] }],
+          parameters: [idPathParam('workspaceId'), idPathParam('sourceId')],
+          responses: {
+            '204': { description: 'Knowledge source deleted' },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': workspaceOrKnowledgeSourceNotFound(),
+            '422': validationErrorResponse('sourceId', 'invalid_type'),
+            '500': errorResponseRef('InternalError'),
+            '502': errorResponseRef('UpstreamInvalidResponse'),
+            '503': knowledgeUpstreamUnavailable(['ai_service']),
+          },
+        },
+      },
+      '/workspaces/{workspaceId}/knowledge/{sourceId}/retry': {
+        post: {
+          tags: ['Knowledge'],
+          summary: 'Retry failed knowledge source ingestion',
+          description:
+            'Atomically transitions a failed source back to processing, generates a fresh signed download URL for file sources, and re-dispatches ingestion to the AI Service. Restores failed state if signing or dispatch fails.',
+          operationId: 'retryKnowledgeSource',
+          security: [{ userAccessToken: [] }],
+          parameters: [idPathParam('workspaceId'), idPathParam('sourceId')],
+          responses: {
+            '202': {
+              description: 'Knowledge source re-queued for ingestion',
+              content: jsonContent('KnowledgeSourceSummaryResponse', {
+                data: {
+                  id: 101,
+                  name: 'Return Policy',
+                  description: 'Refund and return SLA rules',
+                  type: 'pdf',
+                  availability: 'processing',
+                  assignedAgentsCount: 1,
+                  createdAt: '2026-11-29T12:00:00.000Z',
+                  updatedAt: '2026-11-29T12:05:00.000Z',
+                },
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': workspaceOrKnowledgeSourceNotFound(),
+            '409': {
+              description: 'Source is not in failed status',
+              content: inlineErrorContent('SOURCE_NOT_FAILED'),
+            },
+            '422': validationErrorResponse('sourceId', 'invalid_type'),
+            '500': errorResponseRef('InternalError'),
+            '502': errorResponseRef('UpstreamInvalidResponse'),
+            '503': knowledgeUpstreamUnavailable(['ai_service', 'storage']),
           },
         },
       },
@@ -847,7 +1211,10 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
               type: 'object',
               required: ['code'],
               properties: {
-                code: { type: 'string', example: 'VALIDATION_ERROR' },
+                code: {
+                  type: 'string',
+                  description: 'Machine-readable UPPER_SNAKE_CASE error code.',
+                },
                 details: { type: 'array', items: { type: 'object' } },
               },
             },
@@ -867,6 +1234,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
               type: 'string',
               enum: [
                 'invalid_type',
+                'invalid_value',
                 'too_small',
                 'too_big',
                 'invalid_format',
@@ -874,9 +1242,10 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
                 'custom',
                 'invalid_action',
                 'invalid_source',
+                ...KNOWLEDGE_VALIDATION_CODES,
               ],
               description:
-                'Validation issue code from Zod 4 or domain assignment checks (invalid_action, invalid_source).',
+                'Validation issue code from Zod 4 or domain checks (invalid_action, invalid_source, url_not_allowed, url_unreachable, unsupported_file_type, empty_file).',
               example: 'invalid_format',
             },
             params: {
@@ -1106,6 +1475,87 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             data: { type: 'array', items: { $ref: '#/components/schemas/AgentAssignedSource' } },
           },
         },
+        KnowledgeAssignedAgent: {
+          type: 'object',
+          required: ['id', 'name'],
+          properties: {
+            id: { type: 'integer', example: 1 },
+            name: { type: 'string', example: 'Customer Experience' },
+          },
+        },
+        KnowledgeSourceSummary: {
+          type: 'object',
+          required: [
+            'id',
+            'name',
+            'description',
+            'type',
+            'availability',
+            'assignedAgentsCount',
+            'createdAt',
+            'updatedAt',
+          ],
+          properties: {
+            id: { type: 'integer', example: 101 },
+            name: { type: 'string', example: 'Return Policy' },
+            description: { type: 'string', nullable: true, example: 'Refund and return SLA rules' },
+            type: { type: 'string', enum: [...KNOWLEDGE_SOURCE_TYPES] },
+            availability: { type: 'string', enum: [...KNOWLEDGE_AVAILABILITIES] },
+            assignedAgentsCount: { type: 'integer', minimum: 0, example: 2 },
+            createdAt: { type: 'string', format: 'date-time' },
+            updatedAt: { type: 'string', format: 'date-time' },
+          },
+        },
+        KnowledgeSourceDetail: {
+          type: 'object',
+          required: [
+            'id',
+            'name',
+            'description',
+            'type',
+            'availability',
+            'url',
+            'errorMessage',
+            'assignedAgentsCount',
+            'assignedAgents',
+            'createdAt',
+            'updatedAt',
+          ],
+          properties: {
+            id: { type: 'integer', example: 101 },
+            name: { type: 'string', example: 'Return Policy' },
+            description: { type: 'string', nullable: true, example: 'Refund and return SLA rules' },
+            type: { type: 'string', enum: [...KNOWLEDGE_SOURCE_TYPES] },
+            availability: { type: 'string', enum: [...KNOWLEDGE_AVAILABILITIES] },
+            url: { type: 'string', nullable: true, example: null },
+            errorMessage: { type: 'string', nullable: true, example: null },
+            assignedAgentsCount: { type: 'integer', minimum: 0, example: 1 },
+            assignedAgents: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/KnowledgeAssignedAgent' },
+            },
+            createdAt: { type: 'string', format: 'date-time' },
+            updatedAt: { type: 'string', format: 'date-time' },
+          },
+        },
+        KnowledgeListResponse: {
+          type: 'object',
+          required: ['data', 'meta'],
+          properties: {
+            data: { type: 'array', items: { $ref: '#/components/schemas/KnowledgeSourceSummary' } },
+            meta: { $ref: '#/components/schemas/Meta' },
+          },
+        },
+        KnowledgeSourceSummaryResponse: {
+          type: 'object',
+          required: ['data'],
+          properties: { data: { $ref: '#/components/schemas/KnowledgeSourceSummary' } },
+        },
+        KnowledgeSourceDetailResponse: {
+          type: 'object',
+          required: ['data'],
+          properties: { data: { $ref: '#/components/schemas/KnowledgeSourceDetail' } },
+        },
         SignUpRequest: zodToOpenApiSchema(signUpSchema),
         VerifyEmailRequest: zodToOpenApiSchema(verifyEmailSchema),
         ResendVerificationRequest: zodToOpenApiSchema(resendVerificationSchema),
@@ -1121,6 +1571,22 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
         },
         ReplaceAgentActionsRequest: zodToOpenApiSchema(replaceAgentActionsSchema),
         ReplaceAgentKnowledgeRequest: zodToOpenApiSchema(replaceAgentKnowledgeSchema),
+        CreateKnowledgeUrlRequest: zodToOpenApiSchema(createKnowledgeUrlSchema),
+        CreateKnowledgeMultipartRequest: {
+          type: 'object',
+          required: ['name'],
+          properties: {
+            name: { type: 'string', minLength: 1, maxLength: MAX_KNOWLEDGE_NAME_LENGTH },
+            description: { type: 'string', maxLength: MAX_KNOWLEDGE_DESCRIPTION_LENGTH },
+            type: { type: 'string', enum: [...KNOWLEDGE_SOURCE_TYPES] },
+            url: { type: 'string', minLength: 1, maxLength: MAX_KNOWLEDGE_URL_LENGTH },
+            file: {
+              type: 'string',
+              format: 'binary',
+              description: 'PDF, DOCX, or UTF-8 TXT file up to 10 MB',
+            },
+          },
+        },
       },
       responses: {
         MalformedRequest: {
@@ -1166,6 +1632,10 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
         ForbiddenOrigin: {
           description: 'Cookie-authenticated request came from a disallowed Origin',
           content: inlineErrorContent('FORBIDDEN'),
+        },
+        UpstreamInvalidResponse: {
+          description: 'Upstream service returned an unusable response',
+          content: inlineErrorContent('UPSTREAM_INVALID_RESPONSE'),
         },
         UpstreamUnavailable: {
           description: 'Email delivery is unavailable; the request can be retried',
@@ -1226,7 +1696,7 @@ export function buildInternalOpenApiDocument(): Record<string, unknown> {
           tags: ['Webhooks'],
           summary: 'Receive AI Service webhook event',
           description:
-            'Receives asynchronous event callbacks from the AI Service. Deduplicates by event_id after successful handling, updates workspace knowledge source status on ingestion.status events (ignoring stale processing regressions and deleted/missing sources), and ignores unknown future event types with 204.',
+            'Receives asynchronous event callbacks from the AI Service. Claims event_id durably in PostgreSQL (processed_webhook_events) inside the same transaction as the handler (rolling back on failure so retries succeed), updates workspace knowledge source status on ingestion.status events (keeping ready strictly terminal, ignoring stale processing regressions and deleted/missing sources), and ignores unknown future event types with 204.',
           operationId: 'receiveAiWebhook',
           security: [{ aiIdentityToken: [] }],
           requestBody: {
@@ -1283,6 +1753,19 @@ export function buildInternalOpenApiDocument(): Record<string, unknown> {
                       },
                     },
                   },
+                  unknownFutureEvent: {
+                    summary: 'Unknown future event type (ignored with 204)',
+                    value: {
+                      event_id: 'evt_01JDF8Z9D5E6F7G8H9J0K1L2M3',
+                      ts: '2026-11-29T12:02:00.000Z',
+                      type: 'job.completed',
+                      workspace_id: 3,
+                      job_id: 'job_9f5c2e1a',
+                      data: {
+                        status: 'done',
+                      },
+                    },
+                  },
                 },
               },
             },
@@ -1316,7 +1799,10 @@ export function buildInternalOpenApiDocument(): Record<string, unknown> {
               type: 'object',
               required: ['code'],
               properties: {
-                code: { type: 'string', example: 'VALIDATION_ERROR' },
+                code: {
+                  type: 'string',
+                  description: 'Machine-readable UPPER_SNAKE_CASE error code.',
+                },
                 details: { type: 'array', items: { type: 'object' } },
               },
             },
