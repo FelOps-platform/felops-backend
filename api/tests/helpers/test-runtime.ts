@@ -14,6 +14,7 @@ import { registerMockIngestionCompletionHandler } from '@/infra/ai-service/knowl
 import { sendPasswordResetCode, sendVerificationCode } from '@/infra/email/email-sender.js';
 import type { AuthCodeEmailInput } from '@/infra/email/email-sender.js';
 import { resetActionCatalog } from '@/modules/actions/action-catalog.js';
+import { resetProviderExecutors } from '@/modules/integrations/provider-registry.js';
 import { signAccessToken } from '@/modules/auth/auth.crypto.js';
 import { createUser } from '@/modules/auth/auth.repository.js';
 import type { UserRecord } from '@/modules/auth/auth.repository.js';
@@ -93,6 +94,7 @@ export async function createTestRuntime(): Promise<TestRuntime> {
   initTestConfig();
   clearAuthStores();
   resetActionCatalog();
+  resetProviderExecutors();
   registerMockIngestionCompletionHandler(null);
 
   const emailSender = createEmailRecorder();
@@ -126,6 +128,7 @@ export async function createTestRuntime(): Promise<TestRuntime> {
       initTestConfig();
       clearAuthStores();
       resetActionCatalog();
+      resetProviderExecutors();
       registerMockIngestionCompletionHandler(null);
       emailSender.clear();
       bindEmailMocks(emailSender);
