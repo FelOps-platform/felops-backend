@@ -4,7 +4,7 @@ info:
   title: FelOps Backend Client API
   version: 1.0.0
   description: Client-facing REST API for FelOps. Covers implemented Health, Authentication, Workspace
-    onboarding, Agent management, and Workspace Knowledge endpoints.
+    onboarding, Actions catalog & availability, Agent management, and Workspace Knowledge endpoints.
 servers:
   - url: http://localhost:3000/api/v1
     description: Local
@@ -17,6 +17,8 @@ tags:
     description: Account registration, verification, sessions, and password reset
   - name: Workspaces
     description: Owner-scoped workspace onboarding and selection
+  - name: Actions
+    description: Workspace-scoped built-in actions catalog and availability controls
   - name: Agents
     description: Workspace-scoped AI agent configuration
   - name: Knowledge
@@ -717,6 +719,14 @@ paths:
             type: integer
             minimum: 1
             maximum: 2147483647
+        - name: Accept-Language
+          in: header
+          required: false
+          description: Preferred locale for catalog display metadata (supports en and ar; defaults and falls
+            back to en).
+          schema:
+            type: string
+            example: en
       requestBody:
         required: true
         content:
@@ -861,6 +871,14 @@ paths:
             type: integer
             minimum: 1
             maximum: 2147483647
+        - name: Accept-Language
+          in: header
+          required: false
+          description: Preferred locale for catalog display metadata (supports en and ar; defaults and falls
+            back to en).
+          schema:
+            type: string
+            example: en
       responses:
         "200":
           description: Agent detail with assigned actions and knowledge sources
@@ -1087,6 +1105,14 @@ paths:
             type: integer
             minimum: 1
             maximum: 2147483647
+        - name: Accept-Language
+          in: header
+          required: false
+          description: Preferred locale for catalog display metadata (supports en and ar; defaults and falls
+            back to en).
+          schema:
+            type: string
+            example: en
       requestBody:
         required: true
         content:
@@ -1106,8 +1132,12 @@ paths:
                 $ref: "#/components/schemas/AgentAssignedActionsResponse"
               example:
                 data:
-                  - toolKey: vondera__get_product
-                    integrationKey: vondera
+                  - toolKey: shopify__get_order
+                    integrationKey: shopify
+                    name: Retrieve Order
+                    shortDescription: Look up a customer order status and line items.
+                    integrationName: Shopify
+                    sideEffect: read
                     availability: enabled
                     requiresApproval: false
         "400": *a1
@@ -1146,6 +1176,358 @@ paths:
                   code: VALIDATION_ERROR
                   details:
                     - field: toolKeys
+                      code: invalid_type
+        "500": *a3
+  /workspaces/{workspaceId}/actions:
+    get:
+      tags:
+        - Actions
+      summary: List workspace actions
+      description: Returns a paginated list of non-deprecated built-in actions belonging to integrations
+        connected to the workspace (including invalid connections), along with unfiltered workspace
+        availability stats and catalogVersion. Localized display fields respect Accept-Language
+        (en/ar, falling back to en).
+      operationId: listWorkspaceActions
+      security:
+        - userAccessToken: []
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+        - name: Accept-Language
+          in: header
+          required: false
+          description: Preferred locale for catalog display metadata (supports en and ar; defaults and falls
+            back to en).
+          schema:
+            type: string
+            example: en
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+            default: ""
+        - name: integration_key
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 50
+            default: ""
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - ""
+              - ecommerce
+              - crm
+              - messaging
+              - accounting
+              - support
+              - productivity
+              - general
+            default: ""
+        - name: availability
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - ""
+              - enabled
+              - disabled
+              - unavailable
+            default: ""
+        - name: side_effect
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - ""
+              - read
+              - write
+            default: ""
+      responses:
+        "200":
+          description: Paginated workspace actions with aggregate availability stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceActionListResponse"
+              example:
+                data:
+                  catalogVersion: 1
+                  stats:
+                    total: 4
+                    enabled: 2
+                    disabled: 1
+                    unavailable: 1
+                  items:
+                    - toolKey: shopify__get_order
+                      integrationKey: shopify
+                      name: Retrieve Order
+                      shortDescription: Look up a customer order status and line items.
+                      integrationName: Shopify
+                      category: ecommerce
+                      sideEffect: read
+                      availability: enabled
+                      assignedAgentsCount: 2
+                meta:
+                  page: 1
+                  limit: 20
+                  total: 4
+                  totalPages: 1
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          description: Resource not found or caller lacks access
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: NOT_FOUND
+                  details:
+                    - resource: workspace
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: availability
+                      code: invalid_value
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /workspaces/{workspaceId}/actions/{toolKey}:
+    get:
+      tags:
+        - Actions
+      summary: Get workspace action details
+      description: Returns localized display metadata, read/write side effect, derived workspace
+        availability, stored enabled setting, catalogVersion, and sorted assigned agents for a
+        connected workspace action.
+      operationId: getWorkspaceAction
+      security:
+        - userAccessToken: []
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+        - name: toolKey
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: Accept-Language
+          in: header
+          required: false
+          description: Preferred locale for catalog display metadata (supports en and ar; defaults and falls
+            back to en).
+          schema:
+            type: string
+            example: en
+      responses:
+        "200":
+          description: Workspace action detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceActionDetailResponse"
+              example:
+                data:
+                  toolKey: shopify__get_order
+                  integrationKey: shopify
+                  name: Retrieve Order
+                  shortDescription: Look up a customer order status and line items.
+                  integrationName: Shopify
+                  category: ecommerce
+                  sideEffect: read
+                  availability: enabled
+                  enabled: true
+                  catalogVersion: 1
+                  assignedAgents:
+                    - id: 12
+                      name: Customer Support
+                      requiresApproval: false
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          description: Workspace or action not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                workspaceNotFound:
+                  summary: Workspace does not exist or caller is not the owner
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      details:
+                        - resource: workspace
+                actionNotFound:
+                  summary: Action does not exist in the catalog or its integration is not connected
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      details:
+                        - resource: action
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: toolKey
+                      code: too_big
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /workspaces/{workspaceId}/actions/{toolKey}/availability:
+    put:
+      tags:
+        - Actions
+      summary: Set workspace action availability
+      description: Enables or disables a connected workspace action using sparse overrides (disabling
+        upserts enabled=false; enabling deletes the override row) while preserving existing agent
+        grants. Rejects updates on invalid connections with 409 ACTION_UNAVAILABLE.
+      operationId: setWorkspaceActionAvailability
+      security:
+        - userAccessToken: []
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+        - name: toolKey
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: Accept-Language
+          in: header
+          required: false
+          description: Preferred locale for catalog display metadata (supports en and ar; defaults and falls
+            back to en).
+          schema:
+            type: string
+            example: en
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetActionAvailabilityRequest"
+            example:
+              enabled: false
+      responses:
+        "200":
+          description: Updated workspace action availability
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceActionAvailabilityResponse"
+              example:
+                data:
+                  toolKey: shopify__get_order
+                  integrationKey: shopify
+                  name: Retrieve Order
+                  shortDescription: Look up a customer order status and line items.
+                  integrationName: Shopify
+                  category: ecommerce
+                  sideEffect: read
+                  availability: disabled
+                  enabled: false
+        "400": *a1
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          description: Workspace or action not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                workspaceNotFound:
+                  summary: Workspace does not exist or caller is not the owner
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      details:
+                        - resource: workspace
+                actionNotFound:
+                  summary: Action does not exist in the catalog or its integration is not connected
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      details:
+                        - resource: action
+        "409":
+          description: Integration connection is invalid and must be reconnected first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: ACTION_UNAVAILABLE
+        "413": *a2
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: enabled
                       code: invalid_type
         "500": *a3
   /workspaces/{workspaceId}/agents/{agentId}/knowledge:
@@ -2009,16 +2391,39 @@ components:
       required:
         - toolKey
         - integrationKey
+        - name
+        - shortDescription
+        - integrationName
+        - sideEffect
         - availability
         - requiresApproval
       properties:
         toolKey:
           type: string
-          example: vondera__get_product
+          example: shopify__get_order
         integrationKey:
           type: string
           nullable: true
-          example: vondera
+          example: shopify
+        name:
+          type: string
+          nullable: true
+          example: Retrieve Order
+        shortDescription:
+          type: string
+          nullable: true
+          example: Look up a customer order status and line items.
+        integrationName:
+          type: string
+          nullable: true
+          example: Shopify
+        sideEffect:
+          type: string
+          enum:
+            - read
+            - write
+          nullable: true
+          example: read
         availability:
           type: string
           enum:
@@ -2028,6 +2433,261 @@ components:
         requiresApproval:
           type: boolean
           example: false
+    WorkspaceActionStats:
+      type: object
+      required:
+        - total
+        - enabled
+        - disabled
+        - unavailable
+      properties:
+        total:
+          type: integer
+          minimum: 0
+          example: 4
+        enabled:
+          type: integer
+          minimum: 0
+          example: 2
+        disabled:
+          type: integer
+          minimum: 0
+          example: 1
+        unavailable:
+          type: integer
+          minimum: 0
+          example: 1
+    WorkspaceActionSummary:
+      type: object
+      required:
+        - toolKey
+        - integrationKey
+        - name
+        - shortDescription
+        - integrationName
+        - category
+        - sideEffect
+        - availability
+        - assignedAgentsCount
+      properties:
+        toolKey:
+          type: string
+          example: shopify__get_order
+        integrationKey:
+          type: string
+          example: shopify
+        name:
+          type: string
+          example: Retrieve Order
+        shortDescription:
+          type: string
+          example: Look up a customer order status and line items.
+        integrationName:
+          type: string
+          example: Shopify
+        category:
+          type: string
+          enum:
+            - ecommerce
+            - crm
+            - messaging
+            - accounting
+            - support
+            - productivity
+            - general
+          example: ecommerce
+        sideEffect:
+          type: string
+          enum:
+            - read
+            - write
+          example: read
+        availability:
+          type: string
+          enum:
+            - enabled
+            - disabled
+            - unavailable
+          example: enabled
+        assignedAgentsCount:
+          type: integer
+          minimum: 0
+          example: 2
+    WorkspaceActionListResponse:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: object
+          required:
+            - catalogVersion
+            - stats
+            - items
+          properties:
+            catalogVersion:
+              type: integer
+              minimum: 1
+              example: 1
+            stats:
+              $ref: "#/components/schemas/WorkspaceActionStats"
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/WorkspaceActionSummary"
+        meta:
+          $ref: "#/components/schemas/Meta"
+    ActionAssignedAgent:
+      type: object
+      required:
+        - id
+        - name
+        - requiresApproval
+      properties:
+        id:
+          type: integer
+          example: 12
+        name:
+          type: string
+          example: Customer Support
+        requiresApproval:
+          type: boolean
+          example: false
+    WorkspaceActionDetail:
+      type: object
+      required:
+        - toolKey
+        - integrationKey
+        - name
+        - shortDescription
+        - integrationName
+        - category
+        - sideEffect
+        - availability
+        - enabled
+        - catalogVersion
+        - assignedAgents
+      properties:
+        toolKey:
+          type: string
+          example: shopify__get_order
+        integrationKey:
+          type: string
+          example: shopify
+        name:
+          type: string
+          example: Retrieve Order
+        shortDescription:
+          type: string
+          example: Look up a customer order status and line items.
+        integrationName:
+          type: string
+          example: Shopify
+        category:
+          type: string
+          enum:
+            - ecommerce
+            - crm
+            - messaging
+            - accounting
+            - support
+            - productivity
+            - general
+          example: ecommerce
+        sideEffect:
+          type: string
+          enum:
+            - read
+            - write
+          example: read
+        availability:
+          type: string
+          enum:
+            - enabled
+            - disabled
+            - unavailable
+          example: enabled
+        enabled:
+          type: boolean
+          example: true
+        catalogVersion:
+          type: integer
+          minimum: 1
+          example: 1
+        assignedAgents:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActionAssignedAgent"
+    WorkspaceActionDetailResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/WorkspaceActionDetail"
+    WorkspaceActionAvailability:
+      type: object
+      required:
+        - toolKey
+        - integrationKey
+        - name
+        - shortDescription
+        - integrationName
+        - category
+        - sideEffect
+        - availability
+        - enabled
+      properties:
+        toolKey:
+          type: string
+          example: shopify__get_order
+        integrationKey:
+          type: string
+          example: shopify
+        name:
+          type: string
+          example: Retrieve Order
+        shortDescription:
+          type: string
+          example: Look up a customer order status and line items.
+        integrationName:
+          type: string
+          example: Shopify
+        category:
+          type: string
+          enum:
+            - ecommerce
+            - crm
+            - messaging
+            - accounting
+            - support
+            - productivity
+            - general
+          example: ecommerce
+        sideEffect:
+          type: string
+          enum:
+            - read
+            - write
+          example: read
+        availability:
+          type: string
+          enum:
+            - enabled
+            - disabled
+            - unavailable
+          example: disabled
+        enabled:
+          type: boolean
+          example: false
+    WorkspaceActionAvailabilityResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/WorkspaceActionAvailability"
     AgentAssignedSource:
       type: object
       required:
@@ -2565,6 +3225,14 @@ components:
           type: string
           format: binary
           description: PDF, DOCX, or UTF-8 TXT file up to 10 MB
+    SetActionAvailabilityRequest:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+      required:
+        - enabled
+      additionalProperties: false
   responses:
     MalformedRequest:
       description: Malformed JSON body
