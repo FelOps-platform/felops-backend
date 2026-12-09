@@ -7,6 +7,7 @@ import { getConfig } from './config/env.js';
 import { createHttpLogger, getLogger } from './config/logger.js';
 import { createErrorHandler, notFoundMiddleware } from './middleware/error-handler.js';
 import { requestIdMiddleware } from './middleware/request-id.js';
+import { internalRouter } from './modules/internal/internal.routes.js';
 import { aiWebhooksRouter } from './modules/webhooks/webhooks.routes.js';
 import { clientRouter } from './routes.js';
 
@@ -30,6 +31,7 @@ export function createApp(router: Router = clientRouter): Express {
   });
 
   app.use('/api/v1', router);
+  app.use('/internal', internalRouter);
   app.use('/webhooks/ai', aiWebhooksRouter);
 
   app.use(notFoundMiddleware);
