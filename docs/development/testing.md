@@ -98,11 +98,11 @@ The automated suite is local and deterministic. Because offline PGlite tests moc
 
 To avoid retyping flags, copy `api/.env.smoke.example` to `api/.env.smoke` (gitignored) once and fill in `SMOKE_API_URL`, `SMOKE_ORIGIN`, `SMOKE_EMAIL`, `SMOKE_PASSWORD`, and optional `SMOKE_WORKSPACE_ID`. Both `smoke:auth` and `smoke:knowledge` load `api/.env.smoke` automatically, prompt interactively in a terminal if anything is missing, and accept CLI flags as overrides.
 
-The API is currently deployed at `https://felops-backend.onrender.com/api/v1`. There is no deployed frontend yet, so `--origin` must be an origin already present in the deployed `CORS_ORIGINS` (or a local origin you added for frontend development).
+The API is currently deployed at `https://felops-6fae6a35a121.herokuapp.com/api/v1`. There is no deployed frontend yet, so `--origin` must be an origin already present in the deployed `CORS_ORIGINS` (or a local origin you added for frontend development).
 
 ```bash
 npm run smoke:auth --prefix api -- \
-  --url https://felops-backend.onrender.com \
+  --url https://felops-6fae6a35a121.herokuapp.com \
   --origin http://localhost:5173 \
   --email smoke+unique@yourdomain.com
 ```
@@ -111,7 +111,7 @@ Signup mode sends a real email and prompts for the 6-digit code. To skip the pro
 
 ```bash
 npm run smoke:auth --prefix api -- \
-  --url https://felops-backend.onrender.com \
+  --url https://felops-6fae6a35a121.herokuapp.com \
   --origin http://localhost:5173 \
   --email smoke+unique@yourdomain.com \
   --code 123456
@@ -121,7 +121,7 @@ To test an existing verified account without email:
 
 ```bash
 npm run smoke:auth --prefix api -- \
-  --url https://felops-backend.onrender.com \
+  --url https://felops-6fae6a35a121.herokuapp.com \
   --origin http://localhost:5173 \
   --email smoke@yourdomain.com \
   --mode signin \

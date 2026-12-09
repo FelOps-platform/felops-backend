@@ -6,7 +6,7 @@ The AI Service is a separate repository. The Backend owns agent configuration, c
 
 ## Deployment
 
-The API is deployed on Render at `https://felops-backend.onrender.com` (health: `/api/v1/health`). Frontend integration and local proxy setup are documented in [`docs/development/frontend-integration.md`](../docs/development/frontend-integration.md).
+The API is deployed on a Heroku Basic dyno at `https://felops-6fae6a35a121.herokuapp.com` (health: `/api/v1/health`). Frontend integration and local proxy setup are documented in [`docs/development/frontend-integration.md`](../docs/development/frontend-integration.md).
 
 ## Setup
 

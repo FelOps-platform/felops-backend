@@ -2,7 +2,7 @@
 
 The Backend sends verification and password-reset codes through the server-side EmailJS REST API over HTTPS. It does not use SMTP.
 
-This works on Render Free because HTTPS/443 is not blocked.
+This works on Heroku Basic dynos because outbound HTTPS/443 is not blocked.
 
 ## Runtime flow
 
@@ -97,9 +97,9 @@ Restart or redeploy the API.
 
 ```bash
 npm run smoke:auth --prefix api -- \
-  --url https://felops-backend.onrender.com \
+  --url https://felops-6fae6a35a121.herokuapp.com \
   --origin http://localhost:5173 \
   --email smoke+unique@yourdomain.com
 ```
 
-A `503 UPSTREAM_UNAVAILABLE` with `{ service: "email" }` means EmailJS rejected the request, timed out, or the template/service configuration is wrong. Render logs contain only the EmailJS HTTP status; inspect the EmailJS dashboard or execution logs for details. Response bodies are not logged because they can contain recipient PII.
+A `503 UPSTREAM_UNAVAILABLE` with `{ service: "email" }` means EmailJS rejected the request, timed out, or the template/service configuration is wrong. Heroku logs contain only the EmailJS HTTP status; inspect the EmailJS dashboard or execution logs for details. Response bodies are not logged because they can contain recipient PII.

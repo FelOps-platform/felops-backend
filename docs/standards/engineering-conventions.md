@@ -132,6 +132,11 @@ status codes, and error details. Follow them rather than copying them.
   when a write inside that transaction must persist—return a discriminated outcome so PostgreSQL
   commits the write, then throw `AppError` outside. Keep CPU-heavy work (Argon2id) and external I/O
   outside DB transactions so connections and row locks are released quickly.
+- **Minimize DB round-trips (PGlite hides network latency)**: Never issue sequential `SELECT`
+  round-trips when a single PK/indexed `LEFT JOIN` can validate a parent–child chain (e.g.,
+  `workspace → agent → conversation`) and identify which resource is missing. Outside a single
+  transaction (where one connection serializes queries), run independent read lookups concurrently
+  with `Promise.all(...)`.
 - **Schema-inferred types & shared PG error inspection**: Derive repository row types from Drizzle
   (`typeof table.$inferSelect`) instead of hand-copying column interfaces. Inspect PostgreSQL
   SQLSTATE codes via `extractPgCode` and `PG_ERROR_CODES` in `src/errors/error-normalizer.ts`.
@@ -177,7 +182,10 @@ status codes, and error details. Follow them rather than copying them.
   non-optional inputs across the boundary rather than letting the extracted module re-read ambient
   config or repeat defensive checks. If defensive `if (!x)` guards appear for a value guaranteed in
   that state, tighten the upstream type (such as a discriminated union) instead of keeping redundant
-  runtime checks downstream, and trim any single-use wrapper left behind by the split.
+  runtime checks downstream, and trim any single-use wrapper left behind by the split. Likewise, keep
+  case dispatch in one owner: never pre-branch in a caller to re-implement a case that the callee
+  already handles—either combine the guard and delegate once, or narrow the callee's input type so
+  the handled case cannot be passed in.
 - **Target real code smells, not cosmetics**: Prioritize refactors that reduce cognitive load or
   change amplification: *Long Functions* (> ~50 lines or mixing abstraction levels), *Duplicated
   Logic* (3+ occurrences), *Long Parameter Lists / Data Clumps* (bundle into typed objects),

@@ -192,7 +192,7 @@ When generating the detailed specs after implementation:
 `openapi.client.yaml` declares two servers:
 
 - `Local` → `http://localhost:3000/api/v1`
-- `Production` → `https://felops-backend.onrender.com/api/v1`
+- `Production` → `https://felops-6fae6a35a121.herokuapp.com/api/v1`
 
 When importing into Apidog:
 

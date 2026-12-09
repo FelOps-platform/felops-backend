@@ -58,7 +58,7 @@ Deliver workspace Actions, Executions, and Approvals APIs (7 client routes), int
 | 1 | `GET .../actions/:toolKey` | `getWorkspaceAction` | `200` detail | `401`, `404`, `422` |
 | 1 | `PUT .../actions/:toolKey/availability` | `setWorkspaceActionAvailability` | `200` updated | `401`, `404`, `409 ACTION_UNAVAILABLE`, `422` |
 | 2 | `GET /internal/catalog` | `getInternalCatalog` | `200` catalog | `401`, `422` |
-| 2 | `POST /internal/workspaces/:workspaceId/tools/call` | `callInternalTool` | `200` / `202` | `401`, `404`, `422` |
+| 2 | `POST /internal/workspaces/:workspaceId/tools/call` | `callInternalTool` | `200` / `202` | `401`, `404`, `409`, `422` |
 | 2 | `GET .../executions` | `listWorkspaceExecutions` | `200` list | `401`, `404`, `422` |
 | 2 | `GET .../agents/:agentId/executions` | `listAgentExecutions` | `200` list | `401`, `404`, `422` |
 | 3 | `POST /webhooks/ai` (extended) | `receiveAiWebhook` | `204` | `401`, `422` |
@@ -67,30 +67,9 @@ Deliver workspace Actions, Executions, and Approvals APIs (7 client routes), int
 
 ### New payload shapes
 
-- **Slice 1 (Actions):** Generated in [openapi.client.yaml](../../api/openapi.client.yaml).
-- **Internal & webhooks:** Follow [ai-service-contract.md](../../ai-service-integration/ai-service-contract.md) and [contract-updates-pending.md](../../ai-service-integration/contract-updates-pending.md).
-- **Pending Slice 2 & 3 client shapes:**
-
-```jsonc
-// GET .../executions & GET .../agents/:agentId/executions
-// Query: ?page&limit&status=running|succeeded|failed
-{
-  "id": 42,
-  "agentId": 7,
-  "agentName": "Support Bot",
-  "conversationId": 101,
-  "integrationKey": "shopify",
-  "integrationName": "Shopify",
-  "toolKey": "shopify__get_order",
-  "actionName": "Retrieve Order",
-  "status": "succeeded",
-  "errorCode": null,
-  "errorMessage": null,
-  "retryable": null,
-  "createdAt": "2026-12-09T10:00:00.000Z",
-  "finishedAt": "2026-12-09T10:00:01.000Z"
-}
-```
+- **Slice 1 & 2 (Actions & Executions):** Generated in [openapi.client.yaml](../../api/openapi.client.yaml).
+- **Internal & webhooks:** Generated in [openapi.internal.yaml](../../api/openapi.internal.yaml); follows [ai-service-contract.md](../../ai-service-integration/ai-service-contract.md) and [contract-updates-pending.md](../../ai-service-integration/contract-updates-pending.md).
+- **Pending Slice 3 client shape:**
 
 ```jsonc
 // GET .../agents/:agentId/approvals (?page&limit&status=pending|decided|approved|rejected)
@@ -181,7 +160,7 @@ sequenceDiagram
   else Side-effecting duplicate already terminal
     API-->>AI: 200 { stored succeeded/failed result }
   else Claimed (or read-only reset to running)
-    API->>P: Execute (25s total timeout, up to 3 transient retries)
+    API->>P: Execute (20s total timeout, up to 3 total attempts)
     alt auth_failed (401)
       API->>DB: Mark connection invalid + fail execution
       API-->>AI: 200 { failed: integration_not_connected }
@@ -198,7 +177,8 @@ sequenceDiagram
 **Pre-execution checks (no execution row created)**
 - `404` for missing `workspace`, `agent`, or `conversation`.
 - `422 VALIDATION_ERROR` for unknown, deprecated, mismatched tool, or invalid `arguments`.
-- `422 ACTION_UNAVAILABLE` if ungranted or disabled.
+- Existing matching `(workspaceId, idempotencyKey)` rows that are `running` (`202`) or terminal `write` (`200` stored receipt) return immediately before checking live grants/settings (mismatched tool/agent/conversation returns `409 CONFLICT`).
+- `422 ACTION_UNAVAILABLE` if ungranted or disabled before starting any new execution or live read re-run.
 
 **Idempotency rules**
 
@@ -213,10 +193,10 @@ sequenceDiagram
 
 | Outcome | Retries | Connection state | Persisted execution |
 | --- | --- | --- | --- |
-| `ok` (verified by provider adapter) | None | Unchanged | `succeeded` + `result` |
+| `ok` (verified by provider adapter) | None | Unchanged | `succeeded` + `result` (capped at `64 KB` UTF-8 JSON; oversized fails with `RESULT_TOO_LARGE`) |
 | `not_connected` | None | Unchanged | `failed` (`integration_not_connected`, `retryable: false`) |
 | `auth_failed` (`401`) | None | Set `invalid` | `failed` (`integration_not_connected`, `retryable: false`) |
-| `transient` | Up to 3 (200/400/800ms) | Unchanged | `failed` (provider code, `retryable: true`) |
+| `transient` | Up to 3 total attempts (2 retries: 200/400ms) | Unchanged | `failed` (provider code, `retryable: true`) |
 | `terminal` or unexpected throw | None | Unchanged | `failed` (`retryable: false`; never leave `running`) |
 
 **Internal catalog (`GET /internal/catalog`)**
@@ -294,19 +274,22 @@ Each slice ships as one independently green PR tested offline on PGlite (`create
 
 ### Slice 2 — Internal catalog, tool execution & execution history (`feat/tool-execution`)
 
-- [ ] **Pending** · **Depends on:** Slice 1 · **Satisfies:** `AC-3`, `AC-4`, `AC-5`, `AC-8 (partial)`
+- [x] **Done** · **Depends on:** Slice 1 · **Satisfies:** `AC-3`, `AC-4`, `AC-5`, `AC-8 (partial)`
 
 **Scope**
 - Mount `/internal` behind `authenticateAi` (`app.ts`, `modules/internal/`)
 - Internal `GET /internal/catalog` and `POST /internal/workspaces/:workspaceId/tools/call`
-- Client workspace & agent execution history routes (`modules/actions/`, `routes.ts`)
+- Client workspace & agent execution history routes (`modules/actions/`, `agents.routes.ts`, `routes.ts`)
 - Sync `openapi.client.yaml` and `openapi.internal.yaml` (`scripts/generate-openapi.ts`)
 
 **Key tests**
 - `401` AI token enforcement and `?full=true|false` catalog output
 - Pre-execution `404`/`422` rejection with zero execution rows created
-- Side-effecting vs. read-only idempotency, `401` invalidation, and 3-retry transient backoff
-- Execution history isolation, newest-first ordering, `status` filter, and payload redaction
+- Side-effecting vs. read-only idempotency (including post-disable write replay), cross-tool `409 CONFLICT`, `401` invalidation, 3-attempt transient backoff, 20s timeout abort, 64 KB `RESULT_TOO_LARGE`, and unpersistable JSONB fallback
+- Execution history isolation, newest-first ordering, `status` filter, localization, and payload redaction
+
+**Session notes**
+- Passed lint, typecheck, format, 23 test files / 187 tests on PGlite, build, `openapi:check`, docs/harness checks, and two independent fresh-eyes reviews (pre-ship verdict: `pass`).
 
 ### Slice 3 — Approvals webhooks, queue & decisions (`feat/approvals`)
 
@@ -329,7 +312,7 @@ Each slice ships as one independently green PR tested offline on PGlite (`create
 **Risks & mitigations**
 - **Spec 1A drift:** `provider-registry.ts` matches the internal hooks in the Integrations & Shopify spec.
 - **Double decisions / AI outages:** Atomic `WHERE status = 'pending'` claim + compensating revert on `502`/`503`.
-- **Stranded `running` rows:** Catch-all finalizer + shared 25s `AbortSignal.timeout`.
+- **Stranded `running` rows:** Catch-all finalizer, shared 20s `AbortSignal.timeout`, and `api/scripts/reap-stale-running-executions.sql` for post-crash cleanup.
 - **Zod 4 OpenAPI errors:** Ban `.transform()` on exported schemas; gated by `openapi:check`.
 
 **Deploy order**

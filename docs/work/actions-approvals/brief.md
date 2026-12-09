@@ -41,16 +41,16 @@ All required database tables exist (with one migration changing `approvals.effec
 - [x] **AC-2 — Availability toggles**
   - Owners can disable and re-enable actions on healthy connections via sparse overrides without losing agent grants.
   - Toggling on an invalid connection fails with `409 ACTION_UNAVAILABLE`; unknown or unconnected actions return `404`.
-- [ ] **AC-3 — Catalog pull**
+- [x] **AC-3 — Catalog pull**
   - Authenticated AI Service calls retrieve `catalog_version` and tool definitions (input schemas, side-effect classes, versions, and deprecation flags; no summary templates).
   - Unauthenticated calls return `401`.
-- [ ] **AC-4 — Tool execution**
-  - Pre-execution checks verify tenancy, tool schema, agent grant, workspace availability, and connection health before creating a row.
+- [x] **AC-4 — Tool execution**
+  - Pre-execution checks verify tenancy, tool schema, agent grant, and workspace availability before creating a row; connection health is evaluated after claiming the row so missing or invalid connections record `failed` (`integration_not_connected`).
   - Side-effecting calls deduplicate across all states; read-only calls deduplicate only while `running`.
   - Auth failures (`401`) mark the connection invalid without retry.
-  - Transient errors retry up to 3 times.
+  - Transient errors retry up to 3 total attempts (2 retries) within a 20s total timeout.
   - Every run reaches a terminal state.
-- [ ] **AC-5 — Execution history**
+- [x] **AC-5 — Execution history**
   - Owners can browse newest-first paginated workspace and agent execution lists filtered by `status`.
   - Raw `toolArguments` and `result` payloads are never exposed.
 - [ ] **AC-6 — Approval webhooks & queue**
