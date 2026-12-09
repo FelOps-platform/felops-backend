@@ -9,12 +9,12 @@ import { BadGatewayError, ServiceUnavailableError } from '@/errors/app-error.js'
 import {
   purgeKnowledgeSource,
   retryKnowledgeSourceIngestion,
-} from '@/infra/ai-service/knowledge-client.js';
+} from '@/infra/ai-service/knowledge/knowledge-client.js';
 import { createPresignedDownloadUrl, deleteObject } from '@/infra/storage/object-storage.js';
 import { createTestRuntime, seedOwner } from '../helpers/test-runtime.js';
 import type { TestRuntime } from '../helpers/test-runtime.js';
 
-vi.mock('@/infra/ai-service/knowledge-client.js', () => ({
+vi.mock('@/infra/ai-service/knowledge/knowledge-client.js', () => ({
   dispatchKnowledgeSource: vi.fn(),
   retryKnowledgeSourceIngestion: vi.fn(),
   purgeKnowledgeSource: vi.fn(),

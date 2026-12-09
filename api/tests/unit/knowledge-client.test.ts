@@ -4,11 +4,11 @@ import {
   dispatchKnowledgeSource,
   purgeKnowledgeSource,
   retryKnowledgeSourceIngestion,
-} from '@/infra/ai-service/knowledge-client.js';
+} from '@/infra/ai-service/knowledge/knowledge-client.js';
 import {
   MOCK_INGESTION_DELAY_MS,
   registerMockIngestionCompletionHandler,
-} from '@/infra/ai-service/knowledge-mock-client.js';
+} from '@/infra/ai-service/knowledge/knowledge-mock-client.js';
 import { initTestConfig } from '../helpers/test-runtime.js';
 
 const fetchMock = vi.fn();
@@ -124,11 +124,12 @@ describe('ai-service knowledge-client', () => {
         details: [{ service: 'ai_service' }],
       });
 
-      const timeoutResponse = new Response(null, { status: 202 });
-      vi.spyOn(timeoutResponse, 'json').mockRejectedValueOnce(
-        Object.assign(new Error('timed out'), { name: 'TimeoutError' }),
-      );
-      fetchMock.mockResolvedValueOnce(timeoutResponse);
+      const failingBody = new ReadableStream({
+        start(controller) {
+          controller.error(Object.assign(new Error('timed out'), { name: 'TimeoutError' }));
+        },
+      });
+      fetchMock.mockResolvedValueOnce(new Response(failingBody, { status: 202 }));
 
       await expect(
         dispatchKnowledgeSource({

@@ -1,4 +1,4 @@
-import { getLogger } from '../../config/logger.js';
+import { getLogger } from '../../../config/logger.js';
 import type {
   DispatchKnowledgeSourceInput,
   PurgeKnowledgeSourceInput,

@@ -256,14 +256,10 @@ async function loadWorkspaceActionContext(
     ),
   ];
 
-  const integrationRows = await listWorkspaceIntegrationStatuses(
-    { workspaceId: input.workspaceId, integrationKeys },
-    tx,
-  );
-  const settingRows = await listWorkspaceActionSettings(
-    { workspaceId: input.workspaceId, toolKeys: input.toolKeys },
-    tx,
-  );
+  const [integrationRows, settingRows] = await Promise.all([
+    listWorkspaceIntegrationStatuses({ workspaceId: input.workspaceId, integrationKeys }, tx),
+    listWorkspaceActionSettings({ workspaceId: input.workspaceId, toolKeys: input.toolKeys }, tx),
+  ]);
 
   return {
     catalog,

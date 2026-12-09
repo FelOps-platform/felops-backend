@@ -10,7 +10,7 @@ import { envSchema, initConfig } from '@/config/env.js';
 import type { EnvConfig } from '@/config/env.js';
 import { initLogger } from '@/config/logger.js';
 import { relations } from '@/database/relations.js';
-import { registerMockIngestionCompletionHandler } from '@/infra/ai-service/knowledge-mock-client.js';
+import { registerMockIngestionCompletionHandler } from '@/infra/ai-service/knowledge/knowledge-mock-client.js';
 import { sendPasswordResetCode, sendVerificationCode } from '@/infra/email/email-sender.js';
 import type { AuthCodeEmailInput } from '@/infra/email/email-sender.js';
 import { resetActionCatalog } from '@/modules/actions/action-catalog.js';

@@ -11,3 +11,9 @@ export const AGENT_RESOURCE_NAME = 'agent' as const;
 export const AGENT_ERROR_CODES = {
   DUPLICATE_NAME: 'DUPLICATE_NAME',
 } as const;
+
+export const DEFAULT_AGENT_CONFIG_INSTRUCTIONS = {
+  language_constraints: 'Follow the agent instructions and workspace policies.',
+  locale: 'en',
+  response_format: 'Concise and friendly.',
+} as const;

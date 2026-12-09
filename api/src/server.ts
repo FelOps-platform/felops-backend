@@ -2,7 +2,7 @@ import { createApp } from './app.js';
 import { closeDatabase, initDatabase } from './config/db.js';
 import { loadEnv } from './config/env.js';
 import { initLogger } from './config/logger.js';
-import { registerMockIngestionCompletionHandler } from './infra/ai-service/knowledge-mock-client.js';
+import { registerMockIngestionCompletionHandler } from './infra/ai-service/knowledge/knowledge-mock-client.js';
 import { initObjectStorage } from './infra/storage/object-storage.js';
 import { applyIngestionStatusUpdate } from './modules/knowledge/knowledge.service.js';
 
