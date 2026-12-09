@@ -5,18 +5,22 @@ import { createApp } from '@/app.js';
 import { getDb } from '@/config/db.js';
 import { getConfig } from '@/config/env.js';
 import { getLogger } from '@/config/logger.js';
+import { agents, workspacesChannels } from '@/database/agents.js';
+import { approvals, conversations, executions } from '@/database/conversations.js';
 import { knowledgeSources } from '@/database/knowledge.js';
 import { processedWebhookEvents } from '@/database/webhooks.js';
 import {
   dispatchKnowledgeSource,
   retryKnowledgeSourceIngestion,
-} from '@/infra/ai-service/knowledge-client.js';
+} from '@/infra/ai-service/knowledge/knowledge-client.js';
 import {
   MOCK_INGESTION_DELAY_MS,
   registerMockIngestionCompletionHandler,
-} from '@/infra/ai-service/knowledge-mock-client.js';
+} from '@/infra/ai-service/knowledge/knowledge-mock-client.js';
+import { setActionCatalog } from '@/modules/actions/action-catalog.js';
 import * as knowledgeRepository from '@/modules/knowledge/knowledge.repository.js';
 import { applyIngestionStatusUpdate } from '@/modules/knowledge/knowledge.service.js';
+import { makeTestActionEntry } from '../helpers/test-action-catalog.js';
 import { createTestRuntime, initTestConfig, seedOwner } from '../helpers/test-runtime.js';
 import type { TestRuntime } from '../helpers/test-runtime.js';
 
@@ -523,5 +527,463 @@ describe('AI Webhooks HTTP integration (POST /webhooks/ai)', () => {
     const row2 = await findSourceRow(source2.id);
     expect(row2?.status).toBe('ready');
     expect(row2?.errorMessage).toBeNull();
+  });
+
+  describe('approval.required and approval.resolved webhooks', () => {
+    async function seedAgentConversation(input: { email: string; workspaceName: string }) {
+      const owner = await seedOwner({
+        name: 'Workspace Owner',
+        email: input.email,
+        workspaceName: input.workspaceName,
+      });
+      const [agent] = await getDb()
+        .insert(agents)
+        .values({
+          workspaceId: owner.workspace.id,
+          name: 'Support Agent',
+          instructions: 'Help customers.',
+        })
+        .returning();
+      const [channel] = await getDb()
+        .insert(workspacesChannels)
+        .values({
+          workspaceId: owner.workspace.id,
+          channelType: 'widget',
+          name: 'Web Widget',
+          agentId: agent.id,
+        })
+        .returning();
+      const [conversation] = await getDb()
+        .insert(conversations)
+        .values({
+          workspaceId: owner.workspace.id,
+          agentId: agent.id,
+          channelId: channel.id,
+        })
+        .returning();
+      return { owner, agent, conversation };
+    }
+
+    async function findApprovalRow(approvalId: string) {
+      const [row] = await getDb()
+        .select()
+        .from(approvals)
+        .where(eq(approvals.id, approvalId))
+        .limit(1);
+      return row ?? null;
+    }
+
+    it('records pending approval with frozen localized template summary, no execution row, and deduplicates by event_id and approval_id', async () => {
+      const app = createApp();
+      const token = getConfig().AI_IDENTITY_TOKEN;
+      const { owner, agent, conversation } = await seedAgentConversation({
+        email: 'approval-req@acm.com',
+        workspaceName: 'Approvals WS',
+      });
+
+      setActionCatalog([
+        makeTestActionEntry({
+          toolKey: 'shopify__refund_order',
+          integrationKey: 'shopify',
+          integrationName: 'Shopify',
+          sideEffect: 'write',
+          translations: {
+            en: {
+              name: 'Refund Order',
+              effectSummaryTemplate:
+                'Refund {{amount}} for Shopify order {orderId} (notify={notify}, meta={{meta}}, missing={missing}).',
+            },
+            ar: {
+              name: 'استرداد الطلب',
+              effectSummaryTemplate: 'استرداد {{amount}} للطلب {orderId} (إشعار={notify}).',
+            },
+          },
+        }),
+      ]);
+
+      const approvalId = '550e8400-e29b-41d4-a716-446655440001';
+      const payload = {
+        event_id: 'evt-approval-req-1',
+        ts: '2026-12-09T10:00:00.000Z',
+        type: 'approval.required',
+        workspace_id: owner.workspace.id,
+        agent_id: agent.id,
+        conversation_id: conversation.id,
+        job_id: 'job-approval-1',
+        data: {
+          approval_id: approvalId,
+          tool_key: 'shopify__refund_order',
+          integration_key: 'shopify',
+          params: {
+            orderId: '1042',
+            amount: 250,
+            notify: true,
+            meta: { reason: 'damaged' },
+          },
+          effect_summary: 'Fallback summary ignored when catalog entry exists',
+        },
+      };
+
+      const res = await request(app)
+        .post('/webhooks/ai')
+        .set('Authorization', `Bearer ${token}`)
+        .send(payload);
+      expect(res.status).toBe(204);
+
+      const stored = await findApprovalRow(approvalId);
+      expect(stored).not.toBeNull();
+      expect(stored?.status).toBe('pending');
+      expect(stored?.jobId).toBe('job-approval-1');
+      expect(stored?.decidedBy).toBeNull();
+      expect(stored?.decidedAt).toBeNull();
+      expect(stored?.note).toBeNull();
+      expect(stored?.params).toEqual(payload.data.params);
+      expect(stored?.effectSummary).toEqual({
+        en: 'Refund 250 for Shopify order 1042 (notify=true, meta={"reason":"damaged"}, missing={missing}).',
+        ar: 'استرداد 250 للطلب 1042 (إشعار=true).',
+      });
+
+      const executionRows = await getDb().select().from(executions);
+      expect(executionRows).toHaveLength(0);
+
+      // Re-delivery with a new event_id but the same approval_id is safely ignored via ON CONFLICT DO NOTHING.
+      const dupApprovalRes = await request(app)
+        .post('/webhooks/ai')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          ...payload,
+          event_id: 'evt-approval-req-2',
+          job_id: 'job-approval-overwrite-attempt',
+        });
+      expect(dupApprovalRes.status).toBe(204);
+      expect((await findApprovalRow(approvalId))?.jobId).toBe('job-approval-1');
+    });
+
+    it('falls back to webhook effect_summary or tool_key when tool is absent from catalog', async () => {
+      const app = createApp();
+      const token = getConfig().AI_IDENTITY_TOKEN;
+      const { owner, agent, conversation } = await seedAgentConversation({
+        email: 'approval-fallback@acm.com',
+        workspaceName: 'Fallback WS',
+      });
+
+      const withSummaryId = '550e8400-e29b-41d4-a716-446655440002';
+      const withoutSummaryId = '550e8400-e29b-41d4-a716-446655440003';
+
+      const res1 = await request(app)
+        .post('/webhooks/ai')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          event_id: 'evt-fallback-1',
+          ts: '2026-12-09T10:01:00.000Z',
+          type: 'approval.required',
+          workspace_id: owner.workspace.id,
+          agent_id: agent.id,
+          conversation_id: conversation.id,
+          job_id: 'job-fb-1',
+          data: {
+            approval_id: withSummaryId,
+            tool_key: 'legacy__send_invoice',
+            integration_key: 'legacy',
+            params: { amount: 99 },
+            effect_summary: 'Send invoice for 99.',
+          },
+        });
+      expect(res1.status).toBe(204);
+      expect((await findApprovalRow(withSummaryId))?.effectSummary).toEqual({
+        en: 'Send invoice for 99.',
+        ar: 'Send invoice for 99.',
+      });
+
+      const res2 = await request(app)
+        .post('/webhooks/ai')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          event_id: 'evt-fallback-2',
+          ts: '2026-12-09T10:02:00.000Z',
+          type: 'approval.required',
+          workspace_id: owner.workspace.id,
+          agent_id: agent.id,
+          conversation_id: conversation.id,
+          job_id: 'job-fb-2',
+          data: {
+            approval_id: withoutSummaryId,
+            tool_key: 'legacy__archive_record',
+            integration_key: 'legacy',
+            params: {},
+          },
+        });
+      expect(res2.status).toBe(204);
+      expect((await findApprovalRow(withoutSummaryId))?.effectSummary).toEqual({
+        en: 'legacy__archive_record',
+        ar: 'legacy__archive_record',
+      });
+    });
+
+    it('returns 204 and logs a safe warning without params when conversation is missing or cross-tenant', async () => {
+      const app = createApp();
+      const token = getConfig().AI_IDENTITY_TOKEN;
+      const warnSpy = vi.spyOn(getLogger(), 'warn');
+
+      const tenantA = await seedAgentConversation({
+        email: 'approval-a@acm.com',
+        workspaceName: 'Tenant A',
+      });
+      const tenantB = await seedAgentConversation({
+        email: 'approval-b@acm.com',
+        workspaceName: 'Tenant B',
+      });
+
+      const approvalId = '550e8400-e29b-41d4-a716-446655440004';
+      const res = await request(app)
+        .post('/webhooks/ai')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          event_id: 'evt-missing-conv-1',
+          ts: '2026-12-09T10:03:00.000Z',
+          type: 'approval.required',
+          workspace_id: tenantA.owner.workspace.id,
+          agent_id: tenantA.agent.id,
+          conversation_id: tenantB.conversation.id,
+          job_id: 'job-missing-conv',
+          data: {
+            approval_id: approvalId,
+            tool_key: 'shopify__refund_order',
+            integration_key: 'shopify',
+            params: { customerEmail: 'pii@secret.example' },
+          },
+        });
+      expect(res.status).toBe(204);
+      expect(await findApprovalRow(approvalId)).toBeNull();
+      expect(warnSpy).toHaveBeenCalledWith(
+        {
+          eventId: 'evt-missing-conv-1',
+          workspaceId: tenantA.owner.workspace.id,
+          agentId: tenantA.agent.id,
+          conversationId: tenantB.conversation.id,
+          approvalId,
+        },
+        'Ignoring approval.required webhook for missing conversation',
+      );
+      expect(JSON.stringify(warnSpy.mock.calls)).not.toContain('pii@secret.example');
+    });
+
+    it('returns 422 VALIDATION_ERROR on malformed approval.required and approval.resolved payloads', async () => {
+      const app = createApp();
+      const token = getConfig().AI_IDENTITY_TOKEN;
+
+      const badRequired = await request(app)
+        .post('/webhooks/ai')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          event_id: 'evt-bad-req',
+          ts: '2026-12-09T10:00:00.000Z',
+          type: 'approval.required',
+          workspace_id: 1,
+          job_id: 'j'.repeat(65),
+          data: {
+            approval_id: 'not-a-uuid',
+            tool_key: '',
+            integration_key: 'shopify',
+            params: {},
+            effect_summary: '   ',
+            extra: true,
+          },
+        });
+      expect(badRequired.status).toBe(422);
+      expect(badRequired.body.error.code).toBe('VALIDATION_ERROR');
+      const reqFields = (badRequired.body.error.details as Array<{ field: string }>).map(
+        (d) => d.field,
+      );
+      expect(reqFields).toEqual(
+        expect.arrayContaining([
+          'agent_id',
+          'conversation_id',
+          'job_id',
+          'data.approval_id',
+          'data.tool_key',
+          'data.effect_summary',
+          'data',
+        ]),
+      );
+
+      const badResolved = await request(app)
+        .post('/webhooks/ai')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          event_id: 'evt-bad-res',
+          ts: '2026-12-09T10:00:00.000Z',
+          type: 'approval.resolved',
+          workspace_id: 1,
+          data: {
+            approval_id: 'invalid',
+            decision: 'pending',
+          },
+        });
+      expect(badResolved.status).toBe(422);
+      expect(badResolved.body.error.code).toBe('VALIDATION_ERROR');
+      const resFields = (badResolved.body.error.details as Array<{ field: string }>).map(
+        (d) => d.field,
+      );
+      expect(resFields).toEqual(expect.arrayContaining(['data.approval_id', 'data.decision']));
+    });
+
+    it('reconciles pending approval on approval.resolved, handles deleted approver safely, preserves already-decided rows, and enforces workspace isolation', async () => {
+      const app = createApp();
+      const token = getConfig().AI_IDENTITY_TOKEN;
+      const tenantA = await seedAgentConversation({
+        email: 'resolve-a@acm.com',
+        workspaceName: 'Resolve WS A',
+      });
+      const tenantB = await seedAgentConversation({
+        email: 'resolve-b@acm.com',
+        workspaceName: 'Resolve WS B',
+      });
+
+      const pendingWithUserId = '550e8400-e29b-41d4-a716-446655440010';
+      const pendingDeletedUserId = '550e8400-e29b-41d4-a716-446655440011';
+      const alreadyDecidedId = '550e8400-e29b-41d4-a716-446655440012';
+      const otherTenantPendingId = '550e8400-e29b-41d4-a716-446655440013';
+      const originalDecidedAt = new Date('2026-12-09T09:00:00.000Z');
+
+      await getDb()
+        .insert(approvals)
+        .values([
+          {
+            id: pendingWithUserId,
+            workspaceId: tenantA.owner.workspace.id,
+            agentId: tenantA.agent.id,
+            conversationId: tenantA.conversation.id,
+            jobId: 'job-1',
+            toolKey: 'shopify__refund_order',
+            integrationKey: 'shopify',
+            params: {},
+            effectSummary: { en: 'Refund', ar: 'استرداد' },
+            status: 'pending',
+          },
+          {
+            id: pendingDeletedUserId,
+            workspaceId: tenantA.owner.workspace.id,
+            agentId: tenantA.agent.id,
+            conversationId: tenantA.conversation.id,
+            jobId: 'job-2',
+            toolKey: 'shopify__refund_order',
+            integrationKey: 'shopify',
+            params: {},
+            effectSummary: { en: 'Refund', ar: 'استرداد' },
+            status: 'pending',
+          },
+          {
+            id: alreadyDecidedId,
+            workspaceId: tenantA.owner.workspace.id,
+            agentId: tenantA.agent.id,
+            conversationId: tenantA.conversation.id,
+            jobId: 'job-3',
+            toolKey: 'shopify__refund_order',
+            integrationKey: 'shopify',
+            params: {},
+            effectSummary: { en: 'Refund', ar: 'استرداد' },
+            status: 'approved',
+            decidedBy: tenantA.owner.user.id,
+            note: 'Approved by owner',
+            decidedAt: originalDecidedAt,
+          },
+          {
+            id: otherTenantPendingId,
+            workspaceId: tenantB.owner.workspace.id,
+            agentId: tenantB.agent.id,
+            conversationId: tenantB.conversation.id,
+            jobId: 'job-4',
+            toolKey: 'shopify__refund_order',
+            integrationKey: 'shopify',
+            params: {},
+            effectSummary: { en: 'Refund', ar: 'استرداد' },
+            status: 'pending',
+          },
+        ]);
+
+      // Reconcile pending approval with existing user.
+      const res1 = await request(app)
+        .post('/webhooks/ai')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          event_id: 'evt-res-1',
+          ts: '2026-12-09T11:00:00.000Z',
+          type: 'approval.resolved',
+          workspace_id: tenantA.owner.workspace.id,
+          data: {
+            approval_id: pendingWithUserId,
+            decision: 'approved',
+            approver_id: tenantA.owner.user.id,
+          },
+        });
+      expect(res1.status).toBe(204);
+      const resolvedRow = await findApprovalRow(pendingWithUserId);
+      expect(resolvedRow?.status).toBe('approved');
+      expect(resolvedRow?.decidedBy).toBe(tenantA.owner.user.id);
+      expect(resolvedRow?.decidedAt?.toISOString()).toBe('2026-12-09T11:00:00.000Z');
+      expect(resolvedRow?.note).toBeNull();
+
+      // Reconcile pending approval when approver_id no longer exists -> decidedBy stays null.
+      const res2 = await request(app)
+        .post('/webhooks/ai')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          event_id: 'evt-res-2',
+          ts: '2026-12-09T11:05:00.000Z',
+          type: 'approval.resolved',
+          workspace_id: tenantA.owner.workspace.id,
+          data: {
+            approval_id: pendingDeletedUserId,
+            decision: 'rejected',
+            approver_id: 999_999,
+          },
+        });
+      expect(res2.status).toBe(204);
+      const deletedUserRow = await findApprovalRow(pendingDeletedUserId);
+      expect(deletedUserRow?.status).toBe('rejected');
+      expect(deletedUserRow?.decidedBy).toBeNull();
+      expect(deletedUserRow?.decidedAt?.toISOString()).toBe('2026-12-09T11:05:00.000Z');
+
+      // Already-decided row must NOT be overwritten (status, note, decidedBy, decidedAt stay intact).
+      const res3 = await request(app)
+        .post('/webhooks/ai')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          event_id: 'evt-res-3',
+          ts: '2026-12-09T11:10:00.000Z',
+          type: 'approval.resolved',
+          workspace_id: tenantA.owner.workspace.id,
+          data: {
+            approval_id: alreadyDecidedId,
+            decision: 'rejected',
+            approver_id: null,
+          },
+        });
+      expect(res3.status).toBe(204);
+      const intactRow = await findApprovalRow(alreadyDecidedId);
+      expect(intactRow?.status).toBe('approved');
+      expect(intactRow?.decidedBy).toBe(tenantA.owner.user.id);
+      expect(intactRow?.note).toBe('Approved by owner');
+      expect(intactRow?.decidedAt?.toISOString()).toBe(originalDecidedAt.toISOString());
+
+      // Cross-workspace webhook targeting tenant B's approval must NOT modify tenant B's row.
+      const res4 = await request(app)
+        .post('/webhooks/ai')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          event_id: 'evt-res-4',
+          ts: '2026-12-09T11:15:00.000Z',
+          type: 'approval.resolved',
+          workspace_id: tenantA.owner.workspace.id,
+          data: {
+            approval_id: otherTenantPendingId,
+            decision: 'approved',
+            approver_id: tenantA.owner.user.id,
+          },
+        });
+      expect(res4.status).toBe(204);
+      expect((await findApprovalRow(otherTenantPendingId))?.status).toBe('pending');
+    });
   });
 });

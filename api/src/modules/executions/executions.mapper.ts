@@ -1,6 +1,6 @@
 import type { SupportedLocale } from '../../shared/locale.js';
-import { resolveActionTranslations } from './action-catalog.js';
-import type { ActionCatalogEntry } from './action-catalog.js';
+import { resolveActionTranslations } from '../actions/action-catalog.js';
+import type { ActionCatalogEntry } from '../actions/action-catalog.js';
 import type { ExecutionSummaryRecord } from './executions.repository.js';
 import type { ExecutionStatus } from './executions.schemas.js';
 
