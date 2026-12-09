@@ -13,8 +13,8 @@ Approval requirements originate from agent action grants configured in [Agents](
 - **Where:** Agent detail, Pending approvals.
 - **Flow:**
   1. The frontend sends `GET /workspaces/{workspace_id}/agents/{agent_id}/approvals?status=pending&page=1&limit=20` and loads paginated pending approvals for the agent.
-  2. The Backend returns approvals with `status = pending`, no decider, and no decision time.
-  3. The frontend localizes the action and integration keys.
+  2. The Backend returns approvals with `status = pending`, localized `actionName` and canonical `integrationName` (or `null` if the tool was removed), no decider, and no decision time.
+  3. The frontend renders the action and integration labels (falling back to raw keys if `null`).
   4. The frontend shows the conversation, effect summary, and decision options.
   5. Pending approvals render, ordered by `requestedAt` descending.
 

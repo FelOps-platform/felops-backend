@@ -49,8 +49,9 @@ flowchart LR
 
 - [ADR-0004: Backend-owned tool definitions and execution](adr/ADR-0004-backend-owned-tool-execution.md) (amended by ADR-0005 and ADR-0006)
 - [ADR-0005: Async AI Service](adr/ADR-0005-async-ai-service-v3.md)
-- [ADR-0006: Code-backed catalogs](adr/ADR-0006-code-backed-catalogs.md)
+- [ADR-0006: Code-backed catalogs](adr/ADR-0006-code-backed-catalogs.md) (amended by ADR-0012)
 - [ADR-0007: OAuth provider integrations](adr/ADR-0007-oauth-provider-integrations.md)
 - [ADR-0008: Multiple channel instances](adr/ADR-0008-multiple-channel-instances.md)
 - [ADR-0009: Workspace action availability](adr/ADR-0009-workspace-action-availability.md)
 - [ADR-0010: Workspace-only knowledge](adr/ADR-0010-workspace-only-knowledge.md)
+- [ADR-0012: Backend-localized catalog metadata](adr/ADR-0012-backend-localized-catalog-metadata.md)

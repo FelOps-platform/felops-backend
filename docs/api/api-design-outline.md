@@ -74,8 +74,8 @@ Client conversation and message APIs are outside this outline; conversation IDs 
 - `PATCH` returns `204` unless the server transforms values the client must see.
 - Timestamps are ISO 8601 UTC. IDs are numeric unless a resource uses a UUID/string ID, such as approvals and jobs.
 - Stable slugs use `*_key` and API tool identity uses `toolKey`. Integration keys and tool keys are the stable identifiers across the code registry and database rows.
-- The Backend returns stable keys and user-owned text only. Frontend localization owns static labels, descriptions, and category labels for integrations, actions, and channel types. Action descriptions in the catalog are LLM-facing and are not returned for display.
-- Action catalog responses include `catalogVersion`. If the frontend receives an unknown `tool_key`, show the key with an update-required state, preserve existing grants, and block new assignment until localization is updated. Release checks must cover every built-in tool key.
+- For Integrations and Actions, the Backend code catalog owns localized user-facing metadata for extensible per-item copy (`Accept-Language` with `en` fallback) plus canonical brand names alongside stable keys (per `ADR-0012`). LLM-facing action descriptions stay internal to the AI Service and are never returned to clients. Frontend localization owns static UI chrome, status/error copy, and finite static enums (`category`, `sideEffect`, `availability`, `channel_type`).
+- Action catalog responses include `catalogVersion`. Historical or legacy grants, executions, and approvals whose tool was removed from the code catalog return `null` display labels so the frontend falls back safely to the raw `toolKey` while preserving locked grants.
 
 ### Pagination policy
 
@@ -123,7 +123,7 @@ Auth uses `401 INVALID_CREDENTIALS`, `401 SESSION_EXPIRED`, and `403 EMAIL_NOT_V
 
 ## 6. Action availability rules
 
-- `GET /workspaces/{workspace_id}/actions?page=1&limit=20&search=&integration_key=&availability=` lists actions for workspace integrations with a connection record, including invalid connections.
+- `GET /workspaces/{workspace_id}/actions?page=1&limit=20&search=&integration_key=&category=&availability=&side_effect=` lists actions for workspace integrations with a connection record, including invalid connections.
 - Actions from integrations the workspace has never connected are not listed.
 - `PUT /workspaces/{workspace_id}/actions/{tool_key}/availability` sets `{ enabled: boolean }`.
 - Workspace action settings are sparse. No row means enabled.
@@ -143,7 +143,7 @@ Auth uses `401 INVALID_CREDENTIALS`, `401 SESSION_EXPIRED`, and `403 EMAIL_NOT_V
 - Channels are configured separately.
 - Agent action grants carry per-agent `requiresApproval` flags configured during agent creation and action assignment.
 - The Backend sends `agent_config` on every AI turn and approval decision, including selected workspace source IDs. The AI Service does not store it.
-- Agent action grants reference `tool_key` values from the code catalog. The frontend maps tool keys and integration keys to localized display text.
+- Agent action grants reference `tool_key` values from the code catalog; `assignedActions` includes localized `name`, `shortDescription`, `integrationName`, and `sideEffect` from the Backend catalog (`null` when a legacy tool was removed).
 - Agent detail returns full `assignedActions` and `assignedSources` for display and assignment state.
 - The action assignment flow loads the paginated workspace actions list, marks rows from agent detail's assigned actions, and does not append duplicate assigned rows. During creation, it uses the same workspace list and keeps selections locally.
 - Agent creation accepts optional `actions: [{ toolKey, requiresApproval }]`, and action assignment `PUT` accepts `{ "actions": [{ "toolKey", "requiresApproval" }] }`, validates newly selected actions, updates `requiresApproval` on enabled grants, preserves locked grants and their approval flags, and returns the final assigned actions.

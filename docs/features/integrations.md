@@ -14,7 +14,7 @@ Action availability and agent grants are owned by [Actions](actions.md).
 - **Flow:**
   1. The frontend sends `GET /workspaces/{workspace_id}/integrations`.
   2. The Backend returns integrations and summary stats.
-  3. Each integration includes its key, connection status, connected account, last validation, and supported action count.
+  3. Each integration includes its key, canonical brand `name`, localized `description` (resolved via `Accept-Language` with `en` fallback), static `category` enum slug, connection status, connected account, last validation, and supported action count.
   4. The frontend renders the integration list.
 - **Rules:**
   - `connectionStatus` is `connected`, `invalid`, or `not_connected`; the frontend labels these `Connected`, `Connection issue`, and `Not connected`.
@@ -24,8 +24,8 @@ Action availability and agent grants are owned by [Actions](actions.md).
 - **Where:** Integration detail.
 - **Flow:**
   1. The frontend sends `GET /workspaces/{workspace_id}/integrations/{integration_key}`.
-  2. The Backend returns connection status, connected account, last validation, and supported actions.
-  3. Each action includes its tool key and workspace availability.
+  2. The Backend returns the canonical brand `name`, localized `description`, static `category` enum slug, connection status, connected account, last validation, and supported actions.
+  3. Each action includes its tool key, localized `name`, `shortDescription`, read/write type, and workspace availability.
   4. The frontend renders the integration detail.
 - **Errors:**
   - `404 NOT_FOUND`: the workspace or integration does not exist.
@@ -86,4 +86,4 @@ OAuth connection mechanics are owned by [ADR-0007](../adr/ADR-0007-oauth-provide
 ## 4. Decisions
 
 - Integration definitions and provider adapters live in code. Database rows represent workspace connection state only, including OAuth state.
-- Frontend localization owns integration names, descriptions, and category labels. The Backend returns stable keys only.
+- Per [ADR-0012](../adr/ADR-0012-backend-localized-catalog-metadata.md), the Backend code catalog owns the canonical integration brand `name`, localized `description` (resolved via `Accept-Language` with `en` fallback), and static `category` enum slug (translated by the frontend) alongside stable keys.
