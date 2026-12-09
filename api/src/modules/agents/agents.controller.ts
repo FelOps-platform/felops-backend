@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { getAuthUser } from '../../middleware/authenticate.js';
 import { getValidated } from '../../middleware/validate.js';
+import { resolveLocale } from '../../shared/locale.js';
 import type { WorkspaceParamsInput } from '../workspaces/workspaces.schemas.js';
 import type {
   AgentParamsInput,
@@ -56,7 +57,7 @@ export async function checkAgentNameAvailabilityHandler(
   res.status(200).json({ data: result });
 }
 
-export async function createAgentHandler(_req: Request, res: Response): Promise<void> {
+export async function createAgentHandler(req: Request, res: Response): Promise<void> {
   const { userId } = getAuthUser(res);
   const { params, body } = getValidated<CreateAgentInput, unknown, WorkspaceParamsInput>(res);
   const agent = await createAgent({
@@ -66,17 +67,19 @@ export async function createAgentHandler(_req: Request, res: Response): Promise<
     instructions: body.instructions,
     actions: body.actions,
     sourceIds: body.sourceIds,
+    locale: resolveLocale(req.header('accept-language')),
   });
   res.status(201).json({ data: agent });
 }
 
-export async function getAgentByIdHandler(_req: Request, res: Response): Promise<void> {
+export async function getAgentByIdHandler(req: Request, res: Response): Promise<void> {
   const { userId } = getAuthUser(res);
   const { params } = getValidated<unknown, unknown, AgentParamsInput>(res);
   const agent = await getAgent({
     userId,
     workspaceId: params.workspaceId,
     agentId: params.agentId,
+    locale: resolveLocale(req.header('accept-language')),
   });
   res.status(200).json({ data: agent });
 }
@@ -94,7 +97,7 @@ export async function updateAgentHandler(_req: Request, res: Response): Promise<
   res.status(204).send();
 }
 
-export async function replaceAgentActionsHandler(_req: Request, res: Response): Promise<void> {
+export async function replaceAgentActionsHandler(req: Request, res: Response): Promise<void> {
   const { userId } = getAuthUser(res);
   const { params, body } = getValidated<ReplaceAgentActionsInput, unknown, AgentParamsInput>(res);
   const assignedActions = await replaceAgentActions({
@@ -102,6 +105,7 @@ export async function replaceAgentActionsHandler(_req: Request, res: Response): 
     workspaceId: params.workspaceId,
     agentId: params.agentId,
     actions: body.actions,
+    locale: resolveLocale(req.header('accept-language')),
   });
   res.status(200).json({ data: assignedActions });
 }
