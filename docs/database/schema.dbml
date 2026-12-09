@@ -205,7 +205,7 @@ Table approvals {
   tool_key varchar(100) [not null]
   integration_key varchar(50) [not null]
   params jsonb [not null, default: '{}']
-  effect_summary varchar(1000) [not null]
+  effect_summary jsonb [not null] // frozen localized snapshot { en, ar }
   status approval_status [not null, default: 'pending']
   decided_by int
   note varchar(1000)

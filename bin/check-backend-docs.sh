@@ -105,7 +105,8 @@ assert.match(integrations, /integrations\/oauth\/callback/, 'the Backend receive
 assert.doesNotMatch(integrations, /oauth\/complete|PENDING_EXPIRED|pending connection/, 'pending OAuth flows are removed');
 assert.match(architecture, /## Components/, 'architecture indexes the system components');
 assert.match(integrations, /ADR-0007/, 'integrations link the OAuth decision');
-assert.match(integrations, /frontend localization owns integration names/i, 'frontend owns integration display text');
+assert.match(integrations, /ADR-0012/, 'integrations link the backend-localized catalog metadata decision');
+assert.match(integrations, /Accept-Language/, 'integrations resolve display metadata via Accept-Language');
 assert.doesNotMatch(integrations, /provider API key/, 'integration connection uses OAuth, not API keys');
 assert.doesNotMatch(integrations, /INTEGRATION_DISABLED/, 'integration definitions have no disabled state');
 assert.doesNotMatch(integrations, /SHA-256|client secret|token endpoint|row lock|10-minute/, 'OAuth implementation details stay out of feature docs');
@@ -113,8 +114,8 @@ assert.doesNotMatch(architecture, /SHA-256|client secret|token endpoint|row lock
 assert.match(actions, /Custom HTTP actions/, 'custom actions must remain in future work');
 assert.doesNotMatch(actions, /^### .*custom action/m, 'custom action workflows are deferred');
 assert.match(actions, /code registry/, 'built-in action definitions live in code');
-assert.match(actions, /Action descriptions in the code registry are LLM-facing/i, 'action descriptions are LLM-facing');
-assert.match(actions, /frontend renders localized action names/i, 'frontend owns action display text');
+assert.match(actions, /LLM-facing action descriptions in the code registry/i, 'action descriptions for LLMs stay separate');
+assert.match(actions, /localized user-facing `name`, `shortDescription`/i, 'backend serves localized user-facing action metadata');
 assert.match(actions, /Set workspace action availability/, 'workspace action availability has a workflow');
 assert.match(actions, /ACTION_UNAVAILABLE/, 'unavailable enable attempts use a stable error');
 assert.match(actions, /stateDiagram-v2/, 'workspace action availability has a state diagram');
@@ -148,7 +149,7 @@ assert.doesNotMatch(api, /selectedToolKeys|selectedSourceIds/, 'agent detail doe
 assert.match(api, /OpenAPI generation notes/, 'API outline must include OpenAPI generation guidance');
 assert.match(api, /Basic information → Assign Actions → Configure Knowledge → Review & save/, 'agent creation has four steps');
 assert.match(api, /Creation fields: name and instructions/, 'agent creation matches the Basic information form');
-assert.match(api, /Frontend localization owns static labels, descriptions, and category labels/, 'frontend owns static display text');
+assert.match(api, /Backend code catalog owns localized user-facing metadata/, 'backend owns localized integration and action display metadata');
 assert.doesNotMatch(api, /displayName/, 'backend responses do not include display labels');
 const agentsDoc = normalize(read('docs/features/agents.md'));
 const knowledge = normalize(read('docs/features/knowledge.md'));
@@ -320,7 +321,7 @@ assert.doesNotMatch(schema, /action_type/, 'custom action discriminator is defer
 assert.match(schema, /Table approvals \{/, 'approvals table must exist');
 assert.match(schema, /id varchar\(36\) \[pk\]/, 'approval IDs are UUIDs');
 assert.doesNotMatch(schema, /params_hash/, 'approval params are not hashed');
-assert.match(schema, /effect_summary varchar\(1000\)/, 'approvals store an effect summary');
+assert.match(schema, /effect_summary jsonb/, 'approvals store a localized effect summary snapshot');
 assert.doesNotMatch(schema, /executions\.approval_id/, 'executions are not linked to approvals');
 assert.match(schema, /tool_key varchar\(100\)/, 'executions store a tool key');
 assert.doesNotMatch(schema, />\?/, 'DBML relationship operators are valid');
