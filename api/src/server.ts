@@ -37,8 +37,10 @@ async function start(): Promise<void> {
   await pool.query('SELECT 1');
 
   const app = createApp();
-  const server = app.listen(config.PORT, () => {
-    logger.info({ port: config.PORT, env: config.NODE_ENV }, 'API server listening');
+  const port = Number(process.env.PORT) || config.PORT;
+
+  const server = app.listen(port, () => {
+    logger.info({ port, env: config.NODE_ENV }, 'API server listening');
   });
 
   let isShuttingDown = false;
