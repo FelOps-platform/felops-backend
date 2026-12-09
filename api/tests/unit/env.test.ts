@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import { envSchema } from '@/config/env.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { envSchema, loadEnv } from '@/config/env.js';
+import { fetchSecrets } from '@/infra/infisical/fetch-secrets.js';
+
+vi.mock('@/infra/infisical/fetch-secrets.js', () => ({
+  fetchSecrets: vi.fn(),
+}));
 
 const BASE_ENV = {
   NODE_ENV: 'production',
@@ -72,5 +77,56 @@ describe('envSchema', () => {
     expect(mockParsed.AI_SERVICE_MODE).toBe('mock');
     expect(mockParsed.AI_SERVICE_BASE_URL).toBeUndefined();
     expect(mockParsed.BACKEND_IDENTITY_TOKEN).toBeUndefined();
+  });
+});
+
+describe('loadEnv', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetAllMocks();
+  });
+
+  const BASE_SECRETS: Record<string, string> = {
+    LOG_LEVEL: BASE_ENV.LOG_LEVEL,
+    PORT: String(BASE_ENV.PORT),
+    DATABASE_URL: BASE_ENV.DATABASE_URL,
+    TRUST_PROXY: BASE_ENV.TRUST_PROXY,
+    CORS_ORIGINS: BASE_ENV.CORS_ORIGINS,
+    JWT_ACCESS_SECRET: BASE_ENV.JWT_ACCESS_SECRET,
+    JWT_RESET_SECRET: BASE_ENV.JWT_RESET_SECRET,
+    AUTH_CODE_PEPPER: BASE_ENV.AUTH_CODE_PEPPER,
+    REFRESH_TOKEN_PEPPER: BASE_ENV.REFRESH_TOKEN_PEPPER,
+    EMAILJS_SERVICE_ID: BASE_ENV.EMAILJS_SERVICE_ID,
+    EMAILJS_PUBLIC_KEY: BASE_ENV.EMAILJS_PUBLIC_KEY,
+    EMAILJS_PRIVATE_KEY: BASE_ENV.EMAILJS_PRIVATE_KEY,
+    EMAILJS_TEMPLATE_VERIFICATION_ID: BASE_ENV.EMAILJS_TEMPLATE_VERIFICATION_ID,
+    EMAILJS_TEMPLATE_RESET_ID: BASE_ENV.EMAILJS_TEMPLATE_RESET_ID,
+    AI_SERVICE_BASE_URL: BASE_ENV.AI_SERVICE_BASE_URL,
+    BACKEND_IDENTITY_TOKEN: BASE_ENV.BACKEND_IDENTITY_TOKEN,
+    AI_IDENTITY_TOKEN: BASE_ENV.AI_IDENTITY_TOKEN,
+    CLOUDINARY_CLOUD_NAME: BASE_ENV.CLOUDINARY_CLOUD_NAME,
+    CLOUDINARY_API_KEY: BASE_ENV.CLOUDINARY_API_KEY,
+    CLOUDINARY_API_SECRET: BASE_ENV.CLOUDINARY_API_SECRET,
+  };
+
+  it('prioritizes process.env.PORT over Infisical PORT and falls back when unset or blank', async () => {
+    vi.mocked(fetchSecrets).mockResolvedValue(BASE_SECRETS);
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('PORT', '10000');
+
+    const withEnvPort = await loadEnv();
+    expect(withEnvPort.PORT).toBe(10000);
+
+    vi.stubEnv('PORT', '   ');
+    const withBlankEnvPort = await loadEnv();
+    expect(withBlankEnvPort.PORT).toBe(3000);
+  });
+
+  it('rejects invalid process.env.PORT through envSchema validation', async () => {
+    vi.mocked(fetchSecrets).mockResolvedValue(BASE_SECRETS);
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('PORT', 'not-a-port');
+
+    await expect(loadEnv()).rejects.toThrow();
   });
 });

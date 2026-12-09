@@ -126,11 +126,14 @@ export async function loadEnv(): Promise<EnvConfig> {
   }
 
   const secrets = await fetchSecrets();
+  // Prefer host-injected process.env.PORT (e.g. Render) over the Infisical secret value.
+  const processPort = process.env.PORT?.trim();
 
   return initConfig(
     envSchema.parse({
       NODE_ENV: nodeEnv,
       ...secrets,
+      ...(processPort ? { PORT: processPort } : {}),
     }),
   );
 }
