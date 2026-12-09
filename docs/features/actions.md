@@ -2,7 +2,7 @@
 
 Actions are code-defined catalog tools that agents can request, with workspace availability controls.
 
-> **Status:** Planned design. No API behavior is implemented unless source code proves otherwise.
+> **Status:** Implemented for workspace action catalog browsing & availability toggles, workspace/agent execution history, and internal AI Service catalog pull & tool execution (`api/src/modules/actions/`, `api/src/modules/internal/`, synced to `docs/api/openapi.client.yaml` and `docs/api/openapi.internal.yaml`). OAuth flows and concrete provider adapters remain planned under [Integrations](integrations.md).
 
 Connection state is owned by [Integrations](integrations.md); agent grants are configured in [Agents](agents.md).
 

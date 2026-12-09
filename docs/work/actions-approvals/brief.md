@@ -1,6 +1,6 @@
 # Feature brief: Actions & Approvals
 
-- **Status:** In Progress
+- **Status:** Done
 - **Created:** 2026-12-07
 - **Plan:** [plan.md](plan.md)
 - **Issue:** [Notion — Actions & Approvals](https://app.notion.com/p/Actions-Approvals-42315d65fe7c811c9950da7097f07ec7)
@@ -53,15 +53,15 @@ All required database tables exist (with one migration changing `approvals.effec
 - [x] **AC-5 — Execution history**
   - Owners can browse newest-first paginated workspace and agent execution lists filtered by `status`.
   - Raw `toolArguments` and `result` payloads are never exposed.
-- [ ] **AC-6 — Approval webhooks & queue**
+- [x] **AC-6 — Approval webhooks & queue**
   - `approval.required` creates pending approvals idempotently with zero executions and freezes `{ en, ar }` `effect_summary` snapshots.
   - `approval.resolved` reconciles pending rows safely without overwriting user decisions.
   - Agent approval lists expose newest-first pending and decided queues.
-- [ ] **AC-7 — Approval decisions**
+- [x] **AC-7 — Approval decisions**
   - Owners can approve or reject pending approvals; concurrent or repeat decisions fail with `409 ALREADY_DECIDED`.
-  - Accepted decisions forward live `agent_config` to the AI Service and return `202` with `jobId`.
+  - Accepted decisions forward live `agent_config` to the AI Service and return `202` with the updated approval.
   - AI Service `502`/`503` failures revert the approval back to `pending`.
-- [ ] **AC-8 — Contract sync**
+- [x] **AC-8 — Contract sync**
   - Client and internal OpenAPI specs match every implemented endpoint and error code.
 
 ## References

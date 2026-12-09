@@ -58,7 +58,7 @@ Client conversation and message APIs are outside this outline; conversation IDs 
 - AI Service payloads follow the contract's field casing (`agent_config` and `tool_key` in turns, `toolKey` and `integrationKey` in tool calls). Do not apply the client casing rule to service payloads.
 - Client responses use `{ "data": ... }`. Paginated lists add `meta: { page, limit, total, totalPages }`.
 - Pagination defaults: `page=1`, `limit=20`, maximum `100`.
-- `201` returns the created resource, `202` returns the accepted job or source identifier when one exists (or empty `202` for accepted auth code/email actions), and `204` has no body.
+- `201` returns the created resource, `202` returns the accepted client resource (or empty `202` for accepted auth code/email actions)—never expose internal AI Service `job_id`s unless a client endpoint exists to query them—and `204` has no body.
 - Errors use:
   ```jsonc
   {

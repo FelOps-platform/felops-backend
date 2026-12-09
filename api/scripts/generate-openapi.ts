@@ -8,12 +8,12 @@ import {
   ACTION_AVAILABILITY_VALUES,
   ACTION_CATEGORY_VALUES,
   ACTION_SIDE_EFFECT_VALUES,
-  EXECUTION_STATUS_VALUES,
   MAX_ACTION_SEARCH_LENGTH,
   MAX_INTEGRATION_KEY_LENGTH,
   MAX_TOOL_KEY_LENGTH,
 } from '../src/modules/actions/actions.constants.js';
 import { setActionAvailabilitySchema } from '../src/modules/actions/actions.schemas.js';
+import { EXECUTION_STATUS_VALUES } from '../src/modules/executions/executions.schemas.js';
 import {
   DEFAULT_AGENTS_LIMIT,
   DEFAULT_AGENTS_PAGE,
@@ -27,6 +27,8 @@ import {
   replaceAgentKnowledgeSchema,
   updateAgentSchema,
 } from '../src/modules/agents/agents.schemas.js';
+import { APPROVAL_STATUS_FILTER_VALUES } from '../src/modules/approvals/approvals.constants.js';
+import { decideApprovalSchema } from '../src/modules/approvals/approvals.schemas.js';
 import { REFRESH_COOKIE_NAME } from '../src/modules/auth/auth.constants.js';
 import {
   passwordResetConfirmSchema,
@@ -50,6 +52,8 @@ import {
 import { createKnowledgeUrlSchema } from '../src/modules/knowledge/knowledge.schemas.js';
 import {
   aiWebhookEnvelopeSchema,
+  approvalRequiredDataSchema,
+  approvalResolvedDataSchema,
   ingestionStatusDataSchema,
 } from '../src/modules/webhooks/webhooks.schemas.js';
 import { createWorkspaceSchema } from '../src/modules/workspaces/workspaces.schemas.js';
@@ -210,6 +214,19 @@ function workspaceOrActionNotFound() {
   });
 }
 
+function workspaceOrApprovalNotFound() {
+  return multiErrorResponse('Workspace or approval not found', {
+    workspaceNotFound: {
+      summary: 'Workspace does not exist or caller is not the owner',
+      value: { error: { code: 'NOT_FOUND', details: [{ resource: 'workspace' }] } },
+    },
+    approvalNotFound: {
+      summary: 'Approval does not exist in this workspace',
+      value: { error: { code: 'NOT_FOUND', details: [{ resource: 'approval' }] } },
+    },
+  });
+}
+
 function knowledgeUpstreamUnavailable(services: Array<'storage' | 'ai_service'>) {
   const examples: Record<string, { summary: string; value: Record<string, unknown> }> = {};
   if (services.includes('ai_service')) {
@@ -306,6 +323,31 @@ const sampleExecutionSummary = {
   finishedAt: '2026-12-09T10:00:01.000Z',
 };
 
+const samplePendingApproval = {
+  id: '550e8400-e29b-41d4-a716-446655440000',
+  agentId: 7,
+  conversationId: 101,
+  toolKey: 'shopify__refund_order',
+  actionName: 'Refund Order',
+  integrationKey: 'shopify',
+  integrationName: 'Shopify',
+  params: { orderId: '1042', amount: 250 },
+  effectSummary: 'Refund 250 for Shopify order 1042.',
+  status: 'pending',
+  decidedBy: null,
+  note: null,
+  requestedAt: '2026-12-09T10:00:00.000Z',
+  decidedAt: null,
+};
+
+const sampleDecidedApproval = {
+  ...samplePendingApproval,
+  status: 'approved',
+  decidedBy: { id: 1, name: 'Hana Ehab' },
+  note: 'Verified with finance.',
+  decidedAt: '2026-12-09T10:05:00.000Z',
+};
+
 function executionListQueryParams() {
   return [
     queryParam('page', {
@@ -335,7 +377,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
       title: 'FelOps Backend Client API',
       version: '1.0.0',
       description:
-        'Client-facing REST API for FelOps. Covers implemented Health, Authentication, Workspace onboarding, Actions catalog & availability, Execution history, Agent management, and Workspace Knowledge endpoints.',
+        'Client-facing REST API for FelOps. Covers implemented Health, Authentication, Workspace onboarding, Actions catalog & availability, Execution history, Approvals queue & decisions, Agent management, and Workspace Knowledge endpoints.',
     },
     servers: [
       { url: 'http://localhost:3000/api/v1', description: 'Local' },
@@ -353,6 +395,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
         description: 'Workspace-scoped built-in actions catalog and availability controls',
       },
       { name: 'Executions', description: 'Workspace and agent tool execution history' },
+      { name: 'Approvals', description: 'Agent approval queues and action approval decisions' },
       { name: 'Agents', description: 'Workspace-scoped AI agent configuration' },
       { name: 'Knowledge', description: 'Workspace-scoped knowledge source library and ingestion' },
     ],
@@ -1189,6 +1232,110 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
           },
         },
       },
+      '/workspaces/{workspaceId}/agents/{agentId}/approvals': {
+        get: {
+          tags: ['Approvals'],
+          summary: 'List agent approvals',
+          description:
+            'Returns a paginated list of approval requests for a specific agent in the workspace, optionally filtered by status (pending, decided, approved, rejected). Pending and unfiltered queues sort by requestedAt descending; decided queues sort by decidedAt descending. Localized actionName and frozen effectSummary respect Accept-Language (en/ar, falling back to en), with null catalog labels for removed tools.',
+          operationId: 'listAgentApprovals',
+          security: [{ userAccessToken: [] }],
+          parameters: [
+            idPathParam('workspaceId'),
+            idPathParam('agentId'),
+            acceptLanguageHeaderParam(),
+            queryParam('page', {
+              type: 'integer',
+              minimum: 1,
+              maximum: PG_INT4_MAX,
+              default: DEFAULT_PAGE,
+            }),
+            queryParam('limit', {
+              type: 'integer',
+              minimum: 1,
+              maximum: MAX_LIMIT,
+              default: DEFAULT_LIMIT,
+            }),
+            queryParam('status', {
+              type: 'string',
+              enum: ['', ...APPROVAL_STATUS_FILTER_VALUES],
+              default: '',
+            }),
+          ],
+          responses: {
+            '200': {
+              description: 'Paginated agent approval requests',
+              content: jsonContent('ApprovalListResponse', {
+                data: [structuredClone(samplePendingApproval)],
+                meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': workspaceOrAgentNotFound(),
+            '422': validationErrorResponse('status', 'invalid_value'),
+            '500': errorResponseRef('InternalError'),
+          },
+        },
+      },
+      '/workspaces/{workspaceId}/approvals/{approvalId}/decision': {
+        post: {
+          tags: ['Approvals'],
+          summary: 'Approve or reject a pending approval',
+          description:
+            'Atomically claims a pending approval, assembles the live filtered agent_config (enabled actions and ready knowledge sources), and forwards the decision to the AI Service. Reverts the approval back to pending if the AI Service fails to accept the decision (502/503).',
+          operationId: 'decideApproval',
+          security: [{ userAccessToken: [] }],
+          parameters: [
+            idPathParam('workspaceId'),
+            {
+              name: 'approvalId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'uuid' },
+            },
+            acceptLanguageHeaderParam(),
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/DecideApprovalRequest' },
+                examples: {
+                  approve: {
+                    summary: 'Approve action without note',
+                    value: { decision: 'approved' },
+                  },
+                  rejectWithNote: {
+                    summary: 'Reject action with note',
+                    value: {
+                      decision: 'rejected',
+                      note: 'Refund exceeds policy limit.',
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '202': {
+              description: 'Approval decision accepted and dispatched to AI Service',
+              content: jsonContent('DecideApprovalResponse', {
+                data: structuredClone(sampleDecidedApproval),
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': workspaceOrApprovalNotFound(),
+            '409': {
+              description: 'Approval has already been decided',
+              content: inlineErrorContent('ALREADY_DECIDED'),
+            },
+            ...commonErrors,
+            '422': validationErrorResponse('decision', 'invalid_value'),
+            '502': errorResponseRef('UpstreamInvalidResponse'),
+            '503': knowledgeUpstreamUnavailable(['ai_service']),
+          },
+        },
+      },
       '/workspaces/{workspaceId}/agents/{agentId}/knowledge': {
         put: {
           tags: ['Agents'],
@@ -1912,6 +2059,79 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             meta: { $ref: '#/components/schemas/Meta' },
           },
         },
+        ApprovalDecider: {
+          type: 'object',
+          required: ['id', 'name'],
+          properties: {
+            id: { type: 'integer', example: 1 },
+            name: { type: 'string', example: 'Hana Ehab' },
+          },
+        },
+        ApprovalItem: {
+          type: 'object',
+          required: [
+            'id',
+            'agentId',
+            'conversationId',
+            'toolKey',
+            'actionName',
+            'integrationKey',
+            'integrationName',
+            'params',
+            'effectSummary',
+            'status',
+            'decidedBy',
+            'note',
+            'requestedAt',
+            'decidedAt',
+          ],
+          properties: {
+            id: {
+              type: 'string',
+              format: 'uuid',
+              example: '550e8400-e29b-41d4-a716-446655440000',
+            },
+            agentId: { type: 'integer', example: 7 },
+            conversationId: { type: 'integer', example: 101 },
+            toolKey: { type: 'string', example: 'shopify__refund_order' },
+            actionName: { type: 'string', nullable: true, example: 'Refund Order' },
+            integrationKey: { type: 'string', example: 'shopify' },
+            integrationName: { type: 'string', nullable: true, example: 'Shopify' },
+            params: {
+              type: 'object',
+              additionalProperties: true,
+              example: { orderId: '1042', amount: 250 },
+            },
+            effectSummary: { type: 'string', example: 'Refund 250 for Shopify order 1042.' },
+            status: {
+              type: 'string',
+              enum: ['pending', 'approved', 'rejected'],
+              example: 'pending',
+            },
+            decidedBy: {
+              nullable: true,
+              allOf: [{ $ref: '#/components/schemas/ApprovalDecider' }],
+            },
+            note: { type: 'string', nullable: true, example: null },
+            requestedAt: { type: 'string', format: 'date-time' },
+            decidedAt: { type: 'string', format: 'date-time', nullable: true },
+          },
+        },
+        ApprovalListResponse: {
+          type: 'object',
+          required: ['data', 'meta'],
+          properties: {
+            data: { type: 'array', items: { $ref: '#/components/schemas/ApprovalItem' } },
+            meta: { $ref: '#/components/schemas/Meta' },
+          },
+        },
+        DecideApprovalResponse: {
+          type: 'object',
+          required: ['data'],
+          properties: {
+            data: { $ref: '#/components/schemas/ApprovalItem' },
+          },
+        },
         AgentAssignedSource: {
           type: 'object',
           required: ['id', 'name', 'description', 'type', 'availability', 'createdAt'],
@@ -2129,6 +2349,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
           },
         },
         SetActionAvailabilityRequest: zodToOpenApiSchema(setActionAvailabilitySchema),
+        DecideApprovalRequest: zodToOpenApiSchema(decideApprovalSchema),
       },
       responses: {
         MalformedRequest: {
@@ -2207,9 +2428,11 @@ export function buildInternalOpenApiDocument(): Record<string, unknown> {
   const aiWebhookProperties = aiWebhookEventSchema.properties as Record<string, unknown>;
   aiWebhookProperties.data = {
     description:
-      'Event-specific payload. Must conform to IngestionStatusData when type is ingestion.status.',
+      'Event-specific payload. Must conform to IngestionStatusData (ingestion.status), ApprovalRequiredData (approval.required), or ApprovalResolvedData (approval.resolved).',
     anyOf: [
       { $ref: '#/components/schemas/IngestionStatusData' },
+      { $ref: '#/components/schemas/ApprovalRequiredData' },
+      { $ref: '#/components/schemas/ApprovalResolvedData' },
       { type: 'object', additionalProperties: true },
     ],
   };
@@ -2399,7 +2622,7 @@ export function buildInternalOpenApiDocument(): Record<string, unknown> {
           tags: ['Webhooks'],
           summary: 'Receive AI Service webhook event',
           description:
-            'Receives asynchronous event callbacks from the AI Service. Claims event_id durably in PostgreSQL (processed_webhook_events) inside the same transaction as the handler (rolling back on failure so retries succeed), updates workspace knowledge source status on ingestion.status events (keeping ready strictly terminal, ignoring stale processing regressions and deleted/missing sources), and ignores unknown future event types with 204.',
+            'Receives asynchronous event callbacks from the AI Service. Claims event_id durably in PostgreSQL (processed_webhook_events) inside the same transaction as the handler (rolling back on failure so retries succeed). Handles ingestion.status (updating workspace knowledge source status while keeping ready strictly terminal), approval.required (creating an idempotent pending approval with a frozen localized effect_summary snapshot and zero executions, or logging and returning 204 if the conversation is missing), approval.resolved (reconciling pending approvals without overwriting already-decided rows), and ignores unknown future event types with 204.',
           operationId: 'receiveAiWebhook',
           security: [{ aiIdentityToken: [] }],
           requestBody: {
@@ -2453,6 +2676,42 @@ export function buildInternalOpenApiDocument(): Record<string, unknown> {
                         status: 'processing',
                         chunks: null,
                         error: null,
+                      },
+                    },
+                  },
+                  approvalRequired: {
+                    summary: 'Tool execution paused pending human approval',
+                    value: {
+                      event_id: 'evt_01JDF9A1E6F7G8H9J0K1L2M3N4',
+                      ts: '2026-12-09T10:00:00.000Z',
+                      type: 'approval.required',
+                      workspace_id: 3,
+                      agent_id: 7,
+                      conversation_id: 101,
+                      job_id: '9f5c2e1a-1234-4567-89ab-cdef01234567',
+                      data: {
+                        approval_id: '550e8400-e29b-41d4-a716-446655440000',
+                        tool_key: 'shopify__refund_order',
+                        integration_key: 'shopify',
+                        params: { orderId: '1042', amount: 250 },
+                        effect_summary: 'Refund 250 for Shopify order 1042.',
+                      },
+                    },
+                  },
+                  approvalResolved: {
+                    summary: 'Approval decision reconciled by AI Service',
+                    value: {
+                      event_id: 'evt_01JDF9A2F7G8H9J0K1L2M3N4P5',
+                      ts: '2026-12-09T10:05:00.000Z',
+                      type: 'approval.resolved',
+                      workspace_id: 3,
+                      agent_id: 7,
+                      conversation_id: 101,
+                      job_id: 'c41d8a07-1234-4567-89ab-cdef01234567',
+                      data: {
+                        approval_id: '550e8400-e29b-41d4-a716-446655440000',
+                        decision: 'approved',
+                        approver_id: 1,
                       },
                     },
                   },
@@ -2671,6 +2930,8 @@ export function buildInternalOpenApiDocument(): Record<string, unknown> {
         },
         AiWebhookEvent: aiWebhookEventSchema,
         IngestionStatusData: zodToOpenApiSchema(ingestionStatusDataSchema),
+        ApprovalRequiredData: zodToOpenApiSchema(approvalRequiredDataSchema),
+        ApprovalResolvedData: zodToOpenApiSchema(approvalResolvedDataSchema),
       },
       responses: {
         MalformedRequest: {

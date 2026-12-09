@@ -18,6 +18,10 @@ owning section instead of restating them.
   registry membership, connection status, and workspace setting.
 - **Do not key collections by ID.** Return arrays of groups that carry their own ID and label.
 - **Fixed sets use enums; open labels use strings.** Adding an enum value needs a migration.
+- **Return only client-consumable fields.** Client API responses must not expose internal service
+  identifiers (such as AI Service `job_id`s, object-storage keys, or idempotency keys) or fields
+  the frontend has no workflow or endpoint to consume; validate them at the internal boundary and
+  return only the client-facing resource DTO.
 - **UTC everywhere.** Use ISO 8601 timestamps in API payloads.
 
 The [API outline](../api/api-design-outline.md) sections 3 and 4 own naming, envelopes, pagination,
@@ -47,8 +51,11 @@ status codes, and error details. Follow them rather than copying them.
   validation, and non-trivial parsing or timezone math.
 - **No packages for trivial helpers**: Do not install a dependency for a small, self-contained pure
   function (under ~15–20 lines) or add a package that overlaps with an already-installed library.
-- **Verify against installed versions**: Confirm SDK and library behavior against the installed
-  package's types and official docs rather than assuming from memory.
+- **Understand library internals & idiomatic APIs before integrating**: Before adopting or wrapping a
+  dependency, read the installed package's types and relevant runtime source—not just option names—
+  so you use its idiomatic flow rather than fighting it. Explicitly verify lifecycle semantics such
+  as timeout coverage across headers vs. body reads, status-code predicate edges (e.g., `2xx`
+  bypasses), stream cleanup, and whether error wrappers buffer response bodies containing PII.
 - **Justify new dependencies**: Only add a new package to `api/package.json` when the problem
   warrants a library, the package is actively maintained with native TypeScript types, and no
   existing dependency already covers it.

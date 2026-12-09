@@ -4,8 +4,8 @@ info:
   title: FelOps Backend Client API
   version: 1.0.0
   description: Client-facing REST API for FelOps. Covers implemented Health, Authentication, Workspace
-    onboarding, Actions catalog & availability, Execution history, Agent management, and Workspace
-    Knowledge endpoints.
+    onboarding, Actions catalog & availability, Execution history, Approvals queue & decisions,
+    Agent management, and Workspace Knowledge endpoints.
 servers:
   - url: http://localhost:3000/api/v1
     description: Local
@@ -22,6 +22,8 @@ tags:
     description: Workspace-scoped built-in actions catalog and availability controls
   - name: Executions
     description: Workspace and agent tool execution history
+  - name: Approvals
+    description: Agent approval queues and action approval decisions
   - name: Agents
     description: Workspace-scoped AI agent configuration
   - name: Knowledge
@@ -1770,6 +1772,276 @@ paths:
                       code: invalid_value
         "500":
           $ref: "#/components/responses/InternalError"
+  /workspaces/{workspaceId}/agents/{agentId}/approvals:
+    get:
+      tags:
+        - Approvals
+      summary: List agent approvals
+      description: Returns a paginated list of approval requests for a specific agent in the workspace,
+        optionally filtered by status (pending, decided, approved, rejected). Pending and unfiltered
+        queues sort by requestedAt descending; decided queues sort by decidedAt descending.
+        Localized actionName and frozen effectSummary respect Accept-Language (en/ar, falling back
+        to en), with null catalog labels for removed tools.
+      operationId: listAgentApprovals
+      security:
+        - userAccessToken: []
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+        - name: agentId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+        - name: Accept-Language
+          in: header
+          required: false
+          description: Preferred locale for catalog display metadata (supports en and ar; defaults and falls
+            back to en).
+          schema:
+            type: string
+            example: en
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - ""
+              - pending
+              - decided
+              - approved
+              - rejected
+            default: ""
+      responses:
+        "200":
+          description: Paginated agent approval requests
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalListResponse"
+              example:
+                data:
+                  - id: 550e8400-e29b-41d4-a716-446655440000
+                    agentId: 7
+                    conversationId: 101
+                    toolKey: shopify__refund_order
+                    actionName: Refund Order
+                    integrationKey: shopify
+                    integrationName: Shopify
+                    params:
+                      orderId: "1042"
+                      amount: 250
+                    effectSummary: Refund 250 for Shopify order 1042.
+                    status: pending
+                    decidedBy: null
+                    note: null
+                    requestedAt: 2026-12-09T10:00:00.000Z
+                    decidedAt: null
+                meta:
+                  page: 1
+                  limit: 20
+                  total: 1
+                  totalPages: 1
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          description: Workspace or agent not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                workspaceNotFound:
+                  summary: Workspace does not exist or caller is not the owner
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      details:
+                        - resource: workspace
+                agentNotFound:
+                  summary: Agent does not exist in this workspace
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      details:
+                        - resource: agent
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: status
+                      code: invalid_value
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /workspaces/{workspaceId}/approvals/{approvalId}/decision:
+    post:
+      tags:
+        - Approvals
+      summary: Approve or reject a pending approval
+      description: Atomically claims a pending approval, assembles the live filtered agent_config (enabled
+        actions and ready knowledge sources), and forwards the decision to the AI Service. Reverts
+        the approval back to pending if the AI Service fails to accept the decision (502/503).
+      operationId: decideApproval
+      security:
+        - userAccessToken: []
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+        - name: approvalId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Accept-Language
+          in: header
+          required: false
+          description: Preferred locale for catalog display metadata (supports en and ar; defaults and falls
+            back to en).
+          schema:
+            type: string
+            example: en
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DecideApprovalRequest"
+            examples:
+              approve:
+                summary: Approve action without note
+                value:
+                  decision: approved
+              rejectWithNote:
+                summary: Reject action with note
+                value:
+                  decision: rejected
+                  note: Refund exceeds policy limit.
+      responses:
+        "202":
+          description: Approval decision accepted and dispatched to AI Service
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecideApprovalResponse"
+              example:
+                data:
+                  id: 550e8400-e29b-41d4-a716-446655440000
+                  agentId: 7
+                  conversationId: 101
+                  toolKey: shopify__refund_order
+                  actionName: Refund Order
+                  integrationKey: shopify
+                  integrationName: Shopify
+                  params:
+                    orderId: "1042"
+                    amount: 250
+                  effectSummary: Refund 250 for Shopify order 1042.
+                  status: approved
+                  decidedBy:
+                    id: 1
+                    name: Hana Ehab
+                  note: Verified with finance.
+                  requestedAt: 2026-12-09T10:00:00.000Z
+                  decidedAt: 2026-12-09T10:05:00.000Z
+        "400": *a1
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          description: Workspace or approval not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                workspaceNotFound:
+                  summary: Workspace does not exist or caller is not the owner
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      details:
+                        - resource: workspace
+                approvalNotFound:
+                  summary: Approval does not exist in this workspace
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      details:
+                        - resource: approval
+        "409":
+          description: Approval has already been decided
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: ALREADY_DECIDED
+        "413": *a2
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: decision
+                      code: invalid_value
+        "500": *a3
+        "502":
+          $ref: "#/components/responses/UpstreamInvalidResponse"
+        "503":
+          description: Upstream dependency unavailable; the request can be retried
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                aiServiceUnavailable:
+                  summary: AI Service is unavailable
+                  value:
+                    error:
+                      code: UPSTREAM_UNAVAILABLE
+                      details:
+                        - service: ai_service
   /workspaces/{workspaceId}/agents/{agentId}/knowledge:
     put:
       tags:
@@ -3010,6 +3282,110 @@ components:
             $ref: "#/components/schemas/ExecutionSummary"
         meta:
           $ref: "#/components/schemas/Meta"
+    ApprovalDecider:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: integer
+          example: 1
+        name:
+          type: string
+          example: Hana Ehab
+    ApprovalItem:
+      type: object
+      required:
+        - id
+        - agentId
+        - conversationId
+        - toolKey
+        - actionName
+        - integrationKey
+        - integrationName
+        - params
+        - effectSummary
+        - status
+        - decidedBy
+        - note
+        - requestedAt
+        - decidedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+        agentId:
+          type: integer
+          example: 7
+        conversationId:
+          type: integer
+          example: 101
+        toolKey:
+          type: string
+          example: shopify__refund_order
+        actionName:
+          type: string
+          nullable: true
+          example: Refund Order
+        integrationKey:
+          type: string
+          example: shopify
+        integrationName:
+          type: string
+          nullable: true
+          example: Shopify
+        params:
+          type: object
+          additionalProperties: true
+          example:
+            orderId: "1042"
+            amount: 250
+        effectSummary:
+          type: string
+          example: Refund 250 for Shopify order 1042.
+        status:
+          type: string
+          enum:
+            - pending
+            - approved
+            - rejected
+          example: pending
+        decidedBy:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/ApprovalDecider"
+        note:
+          type: string
+          nullable: true
+          example: null
+        requestedAt:
+          type: string
+          format: date-time
+        decidedAt:
+          type: string
+          format: date-time
+          nullable: true
+    ApprovalListResponse:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApprovalItem"
+        meta:
+          $ref: "#/components/schemas/Meta"
+    DecideApprovalResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/ApprovalItem"
     AgentAssignedSource:
       type: object
       required:
@@ -3554,6 +3930,20 @@ components:
           type: boolean
       required:
         - enabled
+      additionalProperties: false
+    DecideApprovalRequest:
+      type: object
+      properties:
+        decision:
+          type: string
+          enum:
+            - approved
+            - rejected
+        note:
+          type: string
+          maxLength: 1000
+      required:
+        - decision
       additionalProperties: false
   responses:
     MalformedRequest:
