@@ -125,17 +125,24 @@ export async function getWorkspaceAction(input: {
   toolKey: string;
   locale: SupportedLocale;
 }): Promise<WorkspaceActionDetailDto> {
-  await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId });
+  const entry = getActionCatalog().get(input.toolKey);
+  if (!entry || entry.deprecated) {
+    await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId });
+    throw createActionNotFoundError();
+  }
 
-  const { entry, connectionStatus } = await requireConnectedWorkspaceAction({
-    workspaceId: input.workspaceId,
-    toolKey: input.toolKey,
-  });
-
-  const [setting, assignedAgents] = await Promise.all([
+  const [, connectionStatus, setting, assignedAgents] = await Promise.all([
+    assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId }),
+    findWorkspaceConnectionStatus({
+      workspaceId: input.workspaceId,
+      integrationKey: entry.integrationKey,
+    }),
     findWorkspaceActionSetting({ workspaceId: input.workspaceId, toolKey: input.toolKey }),
     listAssignedAgentsForAction({ workspaceId: input.workspaceId, toolKey: input.toolKey }),
   ]);
+  if (!connectionStatus) {
+    throw createActionNotFoundError();
+  }
 
   const availability = deriveActionAvailability({
     integrationStatus: connectionStatus,
@@ -162,11 +169,10 @@ export async function setWorkspaceActionAvailability(input: {
     await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId }, tx);
 
     // Lock the connection row so a concurrent disconnect cannot leave an orphaned disable override.
-    const { entry, connectionStatus } = await requireConnectedWorkspaceAction(
+    const { entry, connectionStatus } = await requireLockedConnectedWorkspaceAction(
       {
         workspaceId: input.workspaceId,
         toolKey: input.toolKey,
-        lockConnection: true,
       },
       tx,
     );
@@ -207,23 +213,19 @@ export async function setWorkspaceActionAvailability(input: {
   });
 }
 
-async function requireConnectedWorkspaceAction(
+async function requireLockedConnectedWorkspaceAction(
   input: {
     workspaceId: number;
     toolKey: string;
-    lockConnection?: boolean;
   },
-  tx: DbExecutor = getDb(),
+  tx: DbExecutor,
 ): Promise<{ entry: ActionCatalogEntry; connectionStatus: 'connected' | 'invalid' }> {
   const entry = getActionCatalog().get(input.toolKey);
   if (!entry || entry.deprecated) {
     throw createActionNotFoundError();
   }
 
-  const lookup = input.lockConnection
-    ? lockWorkspaceConnectionStatus
-    : findWorkspaceConnectionStatus;
-  const connectionStatus = await lookup(
+  const connectionStatus = await lockWorkspaceConnectionStatus(
     {
       workspaceId: input.workspaceId,
       integrationKey: entry.integrationKey,
