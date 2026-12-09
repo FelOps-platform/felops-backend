@@ -8,6 +8,7 @@ import {
   ACTION_AVAILABILITY_VALUES,
   ACTION_CATEGORY_VALUES,
   ACTION_SIDE_EFFECT_VALUES,
+  EXECUTION_STATUS_VALUES,
   MAX_ACTION_SEARCH_LENGTH,
   MAX_INTEGRATION_KEY_LENGTH,
   MAX_TOOL_KEY_LENGTH,
@@ -36,6 +37,7 @@ import {
   signUpSchema,
   verifyEmailSchema,
 } from '../src/modules/auth/auth.schemas.js';
+import { callInternalToolSchema } from '../src/modules/internal/internal.schemas.js';
 import {
   KNOWLEDGE_AVAILABILITIES,
   KNOWLEDGE_SOURCE_TYPES,
@@ -287,6 +289,45 @@ const sampleAgentDetail = {
   updatedAt: '2026-11-29T12:00:00.000Z',
 };
 
+const sampleExecutionSummary = {
+  id: 42,
+  agentId: 7,
+  agentName: 'Customer Experience',
+  conversationId: 101,
+  integrationKey: 'shopify',
+  integrationName: 'Shopify',
+  toolKey: 'shopify__get_order',
+  actionName: 'Retrieve Order',
+  status: 'succeeded',
+  errorCode: null,
+  errorMessage: null,
+  retryable: null,
+  createdAt: '2026-12-09T10:00:00.000Z',
+  finishedAt: '2026-12-09T10:00:01.000Z',
+};
+
+function executionListQueryParams() {
+  return [
+    queryParam('page', {
+      type: 'integer',
+      minimum: 1,
+      maximum: PG_INT4_MAX,
+      default: DEFAULT_PAGE,
+    }),
+    queryParam('limit', {
+      type: 'integer',
+      minimum: 1,
+      maximum: MAX_LIMIT,
+      default: DEFAULT_LIMIT,
+    }),
+    queryParam('status', {
+      type: 'string',
+      enum: ['', ...EXECUTION_STATUS_VALUES],
+      default: '',
+    }),
+  ];
+}
+
 export function buildClientOpenApiDocument(): Record<string, unknown> {
   return {
     openapi: '3.0.3',
@@ -294,11 +335,11 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
       title: 'FelOps Backend Client API',
       version: '1.0.0',
       description:
-        'Client-facing REST API for FelOps. Covers implemented Health, Authentication, Workspace onboarding, Actions catalog & availability, Agent management, and Workspace Knowledge endpoints.',
+        'Client-facing REST API for FelOps. Covers implemented Health, Authentication, Workspace onboarding, Actions catalog & availability, Execution history, Agent management, and Workspace Knowledge endpoints.',
     },
     servers: [
       { url: 'http://localhost:3000/api/v1', description: 'Local' },
-      { url: 'https://felops-backend.onrender.com/api/v1', description: 'Production' },
+      { url: 'https://felops-6fae6a35a121.herokuapp.com/api/v1', description: 'Production' },
     ],
     tags: [
       { name: 'Health', description: 'Service liveness check' },
@@ -311,6 +352,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
         name: 'Actions',
         description: 'Workspace-scoped built-in actions catalog and availability controls',
       },
+      { name: 'Executions', description: 'Workspace and agent tool execution history' },
       { name: 'Agents', description: 'Workspace-scoped AI agent configuration' },
       { name: 'Knowledge', description: 'Workspace-scoped knowledge source library and ingestion' },
     ],
@@ -1090,6 +1132,63 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
           },
         },
       },
+      '/workspaces/{workspaceId}/executions': {
+        get: {
+          tags: ['Executions'],
+          summary: 'List workspace execution history',
+          description:
+            'Returns a paginated, newest-first list of tool executions for the workspace, optionally filtered by status. Localized actionName respects Accept-Language (en/ar, falling back to en) and returns null for removed catalog tools. Raw tool arguments and provider results are omitted.',
+          operationId: 'listWorkspaceExecutions',
+          security: [{ userAccessToken: [] }],
+          parameters: [
+            idPathParam('workspaceId'),
+            acceptLanguageHeaderParam(),
+            ...executionListQueryParams(),
+          ],
+          responses: {
+            '200': {
+              description: 'Paginated workspace tool execution summaries ordered newest first',
+              content: jsonContent('ExecutionListResponse', {
+                data: [structuredClone(sampleExecutionSummary)],
+                meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': notFoundResponse('workspace'),
+            '422': validationErrorResponse('status', 'invalid_value'),
+            '500': errorResponseRef('InternalError'),
+          },
+        },
+      },
+      '/workspaces/{workspaceId}/agents/{agentId}/executions': {
+        get: {
+          tags: ['Executions'],
+          summary: 'List agent execution history',
+          description:
+            'Returns a paginated, newest-first list of tool executions for a specific agent in the workspace, optionally filtered by status. Localized actionName respects Accept-Language (en/ar, falling back to en) and returns null for removed catalog tools. Raw tool arguments and provider results are omitted.',
+          operationId: 'listAgentExecutions',
+          security: [{ userAccessToken: [] }],
+          parameters: [
+            idPathParam('workspaceId'),
+            idPathParam('agentId'),
+            acceptLanguageHeaderParam(),
+            ...executionListQueryParams(),
+          ],
+          responses: {
+            '200': {
+              description: 'Paginated agent tool execution summaries ordered newest first',
+              content: jsonContent('ExecutionListResponse', {
+                data: [structuredClone(sampleExecutionSummary)],
+                meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': workspaceOrAgentNotFound(),
+            '422': validationErrorResponse('status', 'invalid_value'),
+            '500': errorResponseRef('InternalError'),
+          },
+        },
+      },
       '/workspaces/{workspaceId}/agents/{agentId}/knowledge': {
         put: {
           tags: ['Agents'],
@@ -1770,6 +1869,49 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
           required: ['data'],
           properties: { data: { $ref: '#/components/schemas/WorkspaceActionAvailability' } },
         },
+        ExecutionSummary: {
+          type: 'object',
+          required: [
+            'id',
+            'agentId',
+            'agentName',
+            'conversationId',
+            'integrationKey',
+            'integrationName',
+            'toolKey',
+            'actionName',
+            'status',
+            'errorCode',
+            'errorMessage',
+            'retryable',
+            'createdAt',
+            'finishedAt',
+          ],
+          properties: {
+            id: { type: 'integer', example: 42 },
+            agentId: { type: 'integer', example: 7 },
+            agentName: { type: 'string', example: 'Customer Experience' },
+            conversationId: { type: 'integer', example: 101 },
+            integrationKey: { type: 'string', example: 'shopify' },
+            integrationName: { type: 'string', nullable: true, example: 'Shopify' },
+            toolKey: { type: 'string', example: 'shopify__get_order' },
+            actionName: { type: 'string', nullable: true, example: 'Retrieve Order' },
+            status: { type: 'string', enum: [...EXECUTION_STATUS_VALUES], example: 'succeeded' },
+            errorCode: { type: 'string', nullable: true, example: null },
+            errorMessage: { type: 'string', nullable: true, example: null },
+            retryable: { type: 'boolean', nullable: true, example: null },
+            createdAt: { type: 'string', format: 'date-time' },
+            finishedAt: { type: 'string', format: 'date-time', nullable: true },
+          },
+        },
+        ExecutionListResponse: {
+          type: 'object',
+          required: ['data', 'meta'],
+          properties: {
+            data: { type: 'array', items: { $ref: '#/components/schemas/ExecutionSummary' } },
+            meta: { $ref: '#/components/schemas/Meta' },
+          },
+        },
         AgentAssignedSource: {
           type: 'object',
           required: ['id', 'name', 'description', 'type', 'availability', 'createdAt'],
@@ -2082,15 +2224,176 @@ export function buildInternalOpenApiDocument(): Record<string, unknown> {
     },
     servers: [
       { url: 'http://localhost:3000', description: 'Local' },
-      { url: 'https://felops-backend.onrender.com', description: 'Production' },
+      { url: 'https://felops-6fae6a35a121.herokuapp.com', description: 'Production' },
     ],
     tags: [
+      {
+        name: 'Internal',
+        description: 'Internal AI Service catalog pull and Backend-owned tool execution',
+      },
       {
         name: 'Webhooks',
         description: 'Asynchronous event callbacks delivered by the AI Service',
       },
     ],
     paths: {
+      '/internal/catalog': {
+        get: {
+          tags: ['Internal'],
+          summary: 'Pull global action catalog',
+          description:
+            'Returns the Backend-owned action catalog version and tool definitions for the AI Service. Excludes deprecated tools by default; pass full=true to include deprecated tools. Sorted deterministically by integration_key ASC, tool_key ASC.',
+          operationId: 'getInternalCatalog',
+          security: [{ aiIdentityToken: [] }],
+          parameters: [
+            queryParam('full', {
+              type: 'string',
+              enum: ['true', 'false'],
+              default: 'false',
+            }),
+          ],
+          responses: {
+            '200': {
+              description: 'Global action catalog for the AI Service',
+              content: jsonContent('InternalCatalogResponse', {
+                catalog_version: 1,
+                tools: [
+                  {
+                    tool_key: 'shopify__get_order',
+                    integration_key: 'shopify',
+                    description: 'Fetch a Shopify order by order ID.',
+                    input_schema: {
+                      type: 'object',
+                      properties: {
+                        orderId: { type: 'string', minLength: 1 },
+                      },
+                      required: ['orderId'],
+                      additionalProperties: false,
+                    },
+                    side_effect: 'read-only',
+                    version: 1,
+                    deprecated: false,
+                  },
+                ],
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '422': validationErrorResponse('full', 'invalid_value'),
+            '500': errorResponseRef('InternalError'),
+          },
+        },
+      },
+      '/internal/workspaces/{workspaceId}/tools/call': {
+        post: {
+          tags: ['Internal'],
+          summary: 'Execute a catalog tool for a workspace agent',
+          description:
+            'Validates workspace, agent, conversation, catalog tool, and arguments; replays matching in-flight (202) or terminal side-effecting (200) receipts before enforcing live agent grant and workspace availability (422 ACTION_UNAVAILABLE) for new runs or live read re-runs. Enforces workspace-scoped idempotency (409 CONFLICT on cross-tool/agent/conversation reuse), retries transient provider failures up to 3 total attempts (2 retries with 200ms/400ms backoff) under a 20s total timeout, caps persisted provider results at 64 KB (RESULT_TOO_LARGE), and invalidates the workspace connection on provider 401 auth failures.',
+          operationId: 'callInternalTool',
+          security: [{ aiIdentityToken: [] }],
+          parameters: [idPathParam('workspaceId')],
+          requestBody: {
+            required: true,
+            content: jsonContent('CallInternalToolRequest', {
+              agentId: 12,
+              conversationId: 456,
+              integrationKey: 'shopify',
+              toolKey: 'shopify__get_order',
+              arguments: { orderId: '1042' },
+              idempotencyKey: 'sha256:6a0f8c1d2e3f4a5b',
+            }),
+          },
+          responses: {
+            '200': {
+              description: 'Tool execution finished (succeeded or failed)',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/InternalToolCallResultResponse' },
+                  examples: {
+                    succeeded: {
+                      summary: 'Tool execution succeeded',
+                      value: {
+                        data: {
+                          execution: {
+                            id: 9001,
+                            status: 'succeeded',
+                            result: { orderId: '1042', financialStatus: 'paid' },
+                          },
+                        },
+                      },
+                    },
+                    failed: {
+                      summary: 'Tool execution failed',
+                      value: {
+                        data: {
+                          execution: {
+                            id: 9001,
+                            status: 'failed',
+                            error: {
+                              code: 'PROVIDER_ERROR',
+                              message: 'Provider returned 500',
+                              retryable: true,
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            '202': {
+              description: 'Duplicate idempotencyKey is currently running',
+              content: jsonContent('InternalToolCallRunningResponse', {
+                data: {
+                  execution: {
+                    id: 9001,
+                    status: 'running',
+                  },
+                },
+              }),
+            },
+            '400': errorResponseRef('MalformedRequest'),
+            '401': errorResponseRef('Unauthenticated'),
+            '404': multiErrorResponse('Workspace, agent, or conversation not found', {
+              workspaceNotFound: {
+                summary: 'Workspace does not exist',
+                value: { error: { code: 'NOT_FOUND', details: [{ resource: 'workspace' }] } },
+              },
+              agentNotFound: {
+                summary: 'Agent does not exist in this workspace',
+                value: { error: { code: 'NOT_FOUND', details: [{ resource: 'agent' }] } },
+              },
+              conversationNotFound: {
+                summary: 'Conversation does not exist for this workspace and agent',
+                value: { error: { code: 'NOT_FOUND', details: [{ resource: 'conversation' }] } },
+              },
+            }),
+            '409': {
+              description:
+                'Idempotency key was already used for a different tool, agent, or conversation',
+              content: inlineErrorContent('CONFLICT'),
+            },
+            '413': errorResponseRef('PayloadTooLarge'),
+            '422': multiErrorResponse('Validation failure or unavailable action', {
+              validationError: {
+                summary: 'Schema, catalog tool, or tool arguments validation failure',
+                value: {
+                  error: {
+                    code: 'VALIDATION_ERROR',
+                    details: [{ field: 'arguments.orderId', code: 'invalid_type' }],
+                  },
+                },
+              },
+              actionUnavailable: {
+                summary: 'Tool is not granted to the agent or is disabled in workspace settings',
+                value: { error: { code: 'ACTION_UNAVAILABLE' } },
+              },
+            }),
+            '500': errorResponseRef('InternalError'),
+          },
+        },
+      },
       '/webhooks/ai': {
         post: {
           tags: ['Webhooks'],
@@ -2233,6 +2536,136 @@ export function buildInternalOpenApiDocument(): Record<string, unknown> {
               description:
                 'Zod 4 issue code: invalid_type (missing/wrong type), invalid_value (invalid enum option), too_small (below minLength/minimum), too_big (above maxLength/maximum), invalid_format (ISO datetime/format), unrecognized_keys (unknown body field), custom (schema refinement).',
               example: 'invalid_type',
+            },
+          },
+        },
+        NotFoundDetail: {
+          type: 'object',
+          required: ['resource'],
+          properties: {
+            resource: {
+              type: 'string',
+              enum: [
+                'user',
+                'workspace',
+                'integration',
+                'connection',
+                'action',
+                'agent',
+                'knowledge_source',
+                'channel',
+                'execution',
+                'approval',
+                'conversation',
+              ],
+              example: 'workspace',
+            },
+          },
+        },
+        InternalCatalogTool: {
+          type: 'object',
+          required: [
+            'tool_key',
+            'integration_key',
+            'description',
+            'input_schema',
+            'side_effect',
+            'version',
+            'deprecated',
+          ],
+          properties: {
+            tool_key: { type: 'string', example: 'shopify__get_order' },
+            integration_key: { type: 'string', example: 'shopify' },
+            description: { type: 'string', example: 'Fetch a Shopify order by order ID.' },
+            input_schema: {
+              type: 'object',
+              additionalProperties: true,
+              description: 'JSON Schema validating tool arguments.',
+            },
+            side_effect: {
+              type: 'string',
+              enum: ['read-only', 'side-effecting'],
+              example: 'read-only',
+            },
+            version: { type: 'integer', minimum: 1, example: 1 },
+            deprecated: { type: 'boolean', example: false },
+          },
+        },
+        InternalCatalogResponse: {
+          type: 'object',
+          required: ['catalog_version', 'tools'],
+          properties: {
+            catalog_version: { type: 'integer', minimum: 1, example: 1 },
+            tools: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/InternalCatalogTool' },
+            },
+          },
+        },
+        CallInternalToolRequest: zodToOpenApiSchema(callInternalToolSchema),
+        InternalToolExecutionError: {
+          type: 'object',
+          required: ['code', 'message', 'retryable'],
+          properties: {
+            code: { type: 'string', example: 'PROVIDER_ERROR' },
+            message: { type: 'string', example: 'Provider returned 500' },
+            retryable: { type: 'boolean', example: true },
+          },
+        },
+        InternalToolExecutionSucceeded: {
+          type: 'object',
+          required: ['id', 'status', 'result'],
+          properties: {
+            id: { type: 'integer', example: 9001 },
+            status: { type: 'string', enum: ['succeeded'] },
+            result: { type: 'object', additionalProperties: true },
+          },
+        },
+        InternalToolExecutionFailed: {
+          type: 'object',
+          required: ['id', 'status', 'error'],
+          properties: {
+            id: { type: 'integer', example: 9001 },
+            status: { type: 'string', enum: ['failed'] },
+            error: { $ref: '#/components/schemas/InternalToolExecutionError' },
+          },
+        },
+        InternalToolExecutionRunning: {
+          type: 'object',
+          required: ['id', 'status'],
+          properties: {
+            id: { type: 'integer', example: 9001 },
+            status: { type: 'string', enum: ['running'] },
+          },
+        },
+        InternalToolCallResultResponse: {
+          type: 'object',
+          required: ['data'],
+          properties: {
+            data: {
+              type: 'object',
+              required: ['execution'],
+              properties: {
+                execution: {
+                  oneOf: [
+                    { $ref: '#/components/schemas/InternalToolExecutionSucceeded' },
+                    { $ref: '#/components/schemas/InternalToolExecutionFailed' },
+                  ],
+                },
+              },
+            },
+          },
+        },
+        InternalToolCallRunningResponse: {
+          type: 'object',
+          required: ['data'],
+          properties: {
+            data: {
+              type: 'object',
+              required: ['execution'],
+              properties: {
+                execution: { $ref: '#/components/schemas/InternalToolExecutionRunning' },
+              },
             },
           },
         },
