@@ -5,6 +5,15 @@ import { stringify } from 'yaml';
 import { z } from 'zod';
 import { UPSTREAM_SERVICES } from '../src/errors/app-error.js';
 import {
+  ACTION_AVAILABILITY_VALUES,
+  ACTION_CATEGORY_VALUES,
+  ACTION_SIDE_EFFECT_VALUES,
+  MAX_ACTION_SEARCH_LENGTH,
+  MAX_INTEGRATION_KEY_LENGTH,
+  MAX_TOOL_KEY_LENGTH,
+} from '../src/modules/actions/actions.constants.js';
+import { setActionAvailabilitySchema } from '../src/modules/actions/actions.schemas.js';
+import {
   DEFAULT_AGENTS_LIMIT,
   DEFAULT_AGENTS_PAGE,
   MAX_AGENT_NAME_LENGTH,
@@ -186,6 +195,19 @@ function workspaceOrKnowledgeSourceNotFound() {
   });
 }
 
+function workspaceOrActionNotFound() {
+  return multiErrorResponse('Workspace or action not found', {
+    workspaceNotFound: {
+      summary: 'Workspace does not exist or caller is not the owner',
+      value: { error: { code: 'NOT_FOUND', details: [{ resource: 'workspace' }] } },
+    },
+    actionNotFound: {
+      summary: 'Action does not exist in the catalog or its integration is not connected',
+      value: { error: { code: 'NOT_FOUND', details: [{ resource: 'action' }] } },
+    },
+  });
+}
+
 function knowledgeUpstreamUnavailable(services: Array<'storage' | 'ai_service'>) {
   const examples: Record<string, { summary: string; value: Record<string, unknown> }> = {};
   if (services.includes('ai_service')) {
@@ -204,6 +226,26 @@ function knowledgeUpstreamUnavailable(services: Array<'storage' | 'ai_service'>)
     'Upstream dependency unavailable; the request can be retried',
     examples,
   );
+}
+
+function acceptLanguageHeaderParam() {
+  return {
+    name: 'Accept-Language',
+    in: 'header',
+    required: false,
+    description:
+      'Preferred locale for catalog display metadata (supports en and ar; defaults and falls back to en).',
+    schema: { type: 'string', example: 'en' },
+  };
+}
+
+function toolKeyPathParam() {
+  return {
+    name: 'toolKey',
+    in: 'path',
+    required: true,
+    schema: { type: 'string', minLength: 1, maxLength: MAX_TOOL_KEY_LENGTH },
+  };
 }
 
 function duplicateNameResponse() {
@@ -252,7 +294,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
       title: 'FelOps Backend Client API',
       version: '1.0.0',
       description:
-        'Client-facing REST API for FelOps. Covers implemented Health, Authentication, Workspace onboarding, Agent management, and Workspace Knowledge endpoints.',
+        'Client-facing REST API for FelOps. Covers implemented Health, Authentication, Workspace onboarding, Actions catalog & availability, Agent management, and Workspace Knowledge endpoints.',
     },
     servers: [
       { url: 'http://localhost:3000/api/v1', description: 'Local' },
@@ -265,6 +307,10 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
         description: 'Account registration, verification, sessions, and password reset',
       },
       { name: 'Workspaces', description: 'Owner-scoped workspace onboarding and selection' },
+      {
+        name: 'Actions',
+        description: 'Workspace-scoped built-in actions catalog and availability controls',
+      },
       { name: 'Agents', description: 'Workspace-scoped AI agent configuration' },
       { name: 'Knowledge', description: 'Workspace-scoped knowledge source library and ingestion' },
     ],
@@ -721,7 +767,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
           summary: 'Create an agent in a workspace',
           operationId: 'createAgent',
           security: [{ userAccessToken: [] }],
-          parameters: [idPathParam('workspaceId')],
+          parameters: [idPathParam('workspaceId'), acceptLanguageHeaderParam()],
           requestBody: {
             required: true,
             content: jsonContent('CreateAgentRequest', {
@@ -785,7 +831,11 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
           summary: 'Get agent detail',
           operationId: 'getAgent',
           security: [{ userAccessToken: [] }],
-          parameters: [idPathParam('workspaceId'), idPathParam('agentId')],
+          parameters: [
+            idPathParam('workspaceId'),
+            idPathParam('agentId'),
+            acceptLanguageHeaderParam(),
+          ],
           responses: {
             '200': {
               description: 'Agent detail with assigned actions and knowledge sources',
@@ -848,7 +898,11 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             'Validates newly added actions against enabled workspace actions, stores or updates requiresApproval on enabled grants, removes unchecked enabled actions, and preserves locked (disabled, unavailable, or unknown) grants and their approval flags.',
           operationId: 'replaceAgentActions',
           security: [{ userAccessToken: [] }],
-          parameters: [idPathParam('workspaceId'), idPathParam('agentId')],
+          parameters: [
+            idPathParam('workspaceId'),
+            idPathParam('agentId'),
+            acceptLanguageHeaderParam(),
+          ],
           requestBody: {
             required: true,
             content: jsonContent('ReplaceAgentActionsRequest', {
@@ -861,8 +915,12 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
               content: jsonContent('AgentAssignedActionsResponse', {
                 data: [
                   {
-                    toolKey: 'vondera__get_product',
-                    integrationKey: 'vondera',
+                    toolKey: 'shopify__get_order',
+                    integrationKey: 'shopify',
+                    name: 'Retrieve Order',
+                    shortDescription: 'Look up a customer order status and line items.',
+                    integrationName: 'Shopify',
+                    sideEffect: 'read',
                     availability: 'enabled',
                     requiresApproval: false,
                   },
@@ -873,6 +931,162 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             '404': workspaceOrAgentNotFound(),
             ...commonErrors,
             '422': validationErrorResponse('toolKeys', 'invalid_type'),
+          },
+        },
+      },
+      '/workspaces/{workspaceId}/actions': {
+        get: {
+          tags: ['Actions'],
+          summary: 'List workspace actions',
+          description:
+            'Returns a paginated list of non-deprecated built-in actions belonging to integrations connected to the workspace (including invalid connections), along with unfiltered workspace availability stats and catalogVersion. Localized display fields respect Accept-Language (en/ar, falling back to en).',
+          operationId: 'listWorkspaceActions',
+          security: [{ userAccessToken: [] }],
+          parameters: [
+            idPathParam('workspaceId'),
+            acceptLanguageHeaderParam(),
+            queryParam('page', {
+              type: 'integer',
+              minimum: 1,
+              maximum: PG_INT4_MAX,
+              default: DEFAULT_PAGE,
+            }),
+            queryParam('limit', {
+              type: 'integer',
+              minimum: 1,
+              maximum: MAX_LIMIT,
+              default: DEFAULT_LIMIT,
+            }),
+            queryParam('search', {
+              type: 'string',
+              maxLength: MAX_ACTION_SEARCH_LENGTH,
+              default: '',
+            }),
+            queryParam('integration_key', {
+              type: 'string',
+              maxLength: MAX_INTEGRATION_KEY_LENGTH,
+              default: '',
+            }),
+            queryParam('category', {
+              type: 'string',
+              enum: ['', ...ACTION_CATEGORY_VALUES],
+              default: '',
+            }),
+            queryParam('availability', {
+              type: 'string',
+              enum: ['', ...ACTION_AVAILABILITY_VALUES],
+              default: '',
+            }),
+            queryParam('side_effect', {
+              type: 'string',
+              enum: ['', ...ACTION_SIDE_EFFECT_VALUES],
+              default: '',
+            }),
+          ],
+          responses: {
+            '200': {
+              description: 'Paginated workspace actions with aggregate availability stats',
+              content: jsonContent('WorkspaceActionListResponse', {
+                data: {
+                  catalogVersion: 1,
+                  stats: { total: 4, enabled: 2, disabled: 1, unavailable: 1 },
+                  items: [
+                    {
+                      toolKey: 'shopify__get_order',
+                      integrationKey: 'shopify',
+                      name: 'Retrieve Order',
+                      shortDescription: 'Look up a customer order status and line items.',
+                      integrationName: 'Shopify',
+                      category: 'ecommerce',
+                      sideEffect: 'read',
+                      availability: 'enabled',
+                      assignedAgentsCount: 2,
+                    },
+                  ],
+                },
+                meta: { page: 1, limit: 20, total: 4, totalPages: 1 },
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': notFoundResponse('workspace'),
+            '422': validationErrorResponse('availability', 'invalid_value'),
+            '500': errorResponseRef('InternalError'),
+          },
+        },
+      },
+      '/workspaces/{workspaceId}/actions/{toolKey}': {
+        get: {
+          tags: ['Actions'],
+          summary: 'Get workspace action details',
+          description:
+            'Returns localized display metadata, read/write side effect, derived workspace availability, stored enabled setting, catalogVersion, and sorted assigned agents for a connected workspace action.',
+          operationId: 'getWorkspaceAction',
+          security: [{ userAccessToken: [] }],
+          parameters: [idPathParam('workspaceId'), toolKeyPathParam(), acceptLanguageHeaderParam()],
+          responses: {
+            '200': {
+              description: 'Workspace action detail',
+              content: jsonContent('WorkspaceActionDetailResponse', {
+                data: {
+                  toolKey: 'shopify__get_order',
+                  integrationKey: 'shopify',
+                  name: 'Retrieve Order',
+                  shortDescription: 'Look up a customer order status and line items.',
+                  integrationName: 'Shopify',
+                  category: 'ecommerce',
+                  sideEffect: 'read',
+                  availability: 'enabled',
+                  enabled: true,
+                  catalogVersion: 1,
+                  assignedAgents: [{ id: 12, name: 'Customer Support', requiresApproval: false }],
+                },
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': workspaceOrActionNotFound(),
+            '422': validationErrorResponse('toolKey', 'too_big'),
+            '500': errorResponseRef('InternalError'),
+          },
+        },
+      },
+      '/workspaces/{workspaceId}/actions/{toolKey}/availability': {
+        put: {
+          tags: ['Actions'],
+          summary: 'Set workspace action availability',
+          description:
+            'Enables or disables a connected workspace action using sparse overrides (disabling upserts enabled=false; enabling deletes the override row) while preserving existing agent grants. Rejects updates on invalid connections with 409 ACTION_UNAVAILABLE.',
+          operationId: 'setWorkspaceActionAvailability',
+          security: [{ userAccessToken: [] }],
+          parameters: [idPathParam('workspaceId'), toolKeyPathParam(), acceptLanguageHeaderParam()],
+          requestBody: {
+            required: true,
+            content: jsonContent('SetActionAvailabilityRequest', { enabled: false }),
+          },
+          responses: {
+            '200': {
+              description: 'Updated workspace action availability',
+              content: jsonContent('WorkspaceActionAvailabilityResponse', {
+                data: {
+                  toolKey: 'shopify__get_order',
+                  integrationKey: 'shopify',
+                  name: 'Retrieve Order',
+                  shortDescription: 'Look up a customer order status and line items.',
+                  integrationName: 'Shopify',
+                  category: 'ecommerce',
+                  sideEffect: 'read',
+                  availability: 'disabled',
+                  enabled: false,
+                },
+              }),
+            },
+            '401': errorResponseRef('Unauthenticated'),
+            '404': workspaceOrActionNotFound(),
+            '409': {
+              description: 'Integration connection is invalid and must be reconnected first',
+              content: inlineErrorContent('ACTION_UNAVAILABLE'),
+            },
+            ...commonErrors,
+            '422': validationErrorResponse('enabled', 'invalid_type'),
           },
         },
       },
@@ -1363,13 +1577,198 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
         },
         AgentAssignedAction: {
           type: 'object',
-          required: ['toolKey', 'integrationKey', 'availability', 'requiresApproval'],
+          required: [
+            'toolKey',
+            'integrationKey',
+            'name',
+            'shortDescription',
+            'integrationName',
+            'sideEffect',
+            'availability',
+            'requiresApproval',
+          ],
           properties: {
-            toolKey: { type: 'string', example: 'vondera__get_product' },
-            integrationKey: { type: 'string', nullable: true, example: 'vondera' },
-            availability: { type: 'string', enum: ['enabled', 'disabled', 'unavailable'] },
+            toolKey: { type: 'string', example: 'shopify__get_order' },
+            integrationKey: { type: 'string', nullable: true, example: 'shopify' },
+            name: { type: 'string', nullable: true, example: 'Retrieve Order' },
+            shortDescription: {
+              type: 'string',
+              nullable: true,
+              example: 'Look up a customer order status and line items.',
+            },
+            integrationName: { type: 'string', nullable: true, example: 'Shopify' },
+            sideEffect: {
+              type: 'string',
+              enum: [...ACTION_SIDE_EFFECT_VALUES],
+              nullable: true,
+              example: 'read',
+            },
+            availability: { type: 'string', enum: [...ACTION_AVAILABILITY_VALUES] },
             requiresApproval: { type: 'boolean', example: false },
           },
+        },
+        WorkspaceActionStats: {
+          type: 'object',
+          required: ['total', 'enabled', 'disabled', 'unavailable'],
+          properties: {
+            total: { type: 'integer', minimum: 0, example: 4 },
+            enabled: { type: 'integer', minimum: 0, example: 2 },
+            disabled: { type: 'integer', minimum: 0, example: 1 },
+            unavailable: { type: 'integer', minimum: 0, example: 1 },
+          },
+        },
+        WorkspaceActionSummary: {
+          type: 'object',
+          required: [
+            'toolKey',
+            'integrationKey',
+            'name',
+            'shortDescription',
+            'integrationName',
+            'category',
+            'sideEffect',
+            'availability',
+            'assignedAgentsCount',
+          ],
+          properties: {
+            toolKey: { type: 'string', example: 'shopify__get_order' },
+            integrationKey: { type: 'string', example: 'shopify' },
+            name: { type: 'string', example: 'Retrieve Order' },
+            shortDescription: {
+              type: 'string',
+              example: 'Look up a customer order status and line items.',
+            },
+            integrationName: { type: 'string', example: 'Shopify' },
+            category: {
+              type: 'string',
+              enum: [...ACTION_CATEGORY_VALUES],
+              example: 'ecommerce',
+            },
+            sideEffect: { type: 'string', enum: [...ACTION_SIDE_EFFECT_VALUES], example: 'read' },
+            availability: {
+              type: 'string',
+              enum: [...ACTION_AVAILABILITY_VALUES],
+              example: 'enabled',
+            },
+            assignedAgentsCount: { type: 'integer', minimum: 0, example: 2 },
+          },
+        },
+        WorkspaceActionListResponse: {
+          type: 'object',
+          required: ['data', 'meta'],
+          properties: {
+            data: {
+              type: 'object',
+              required: ['catalogVersion', 'stats', 'items'],
+              properties: {
+                catalogVersion: { type: 'integer', minimum: 1, example: 1 },
+                stats: { $ref: '#/components/schemas/WorkspaceActionStats' },
+                items: {
+                  type: 'array',
+                  items: { $ref: '#/components/schemas/WorkspaceActionSummary' },
+                },
+              },
+            },
+            meta: { $ref: '#/components/schemas/Meta' },
+          },
+        },
+        ActionAssignedAgent: {
+          type: 'object',
+          required: ['id', 'name', 'requiresApproval'],
+          properties: {
+            id: { type: 'integer', example: 12 },
+            name: { type: 'string', example: 'Customer Support' },
+            requiresApproval: { type: 'boolean', example: false },
+          },
+        },
+        WorkspaceActionDetail: {
+          type: 'object',
+          required: [
+            'toolKey',
+            'integrationKey',
+            'name',
+            'shortDescription',
+            'integrationName',
+            'category',
+            'sideEffect',
+            'availability',
+            'enabled',
+            'catalogVersion',
+            'assignedAgents',
+          ],
+          properties: {
+            toolKey: { type: 'string', example: 'shopify__get_order' },
+            integrationKey: { type: 'string', example: 'shopify' },
+            name: { type: 'string', example: 'Retrieve Order' },
+            shortDescription: {
+              type: 'string',
+              example: 'Look up a customer order status and line items.',
+            },
+            integrationName: { type: 'string', example: 'Shopify' },
+            category: {
+              type: 'string',
+              enum: [...ACTION_CATEGORY_VALUES],
+              example: 'ecommerce',
+            },
+            sideEffect: { type: 'string', enum: [...ACTION_SIDE_EFFECT_VALUES], example: 'read' },
+            availability: {
+              type: 'string',
+              enum: [...ACTION_AVAILABILITY_VALUES],
+              example: 'enabled',
+            },
+            enabled: { type: 'boolean', example: true },
+            catalogVersion: { type: 'integer', minimum: 1, example: 1 },
+            assignedAgents: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/ActionAssignedAgent' },
+            },
+          },
+        },
+        WorkspaceActionDetailResponse: {
+          type: 'object',
+          required: ['data'],
+          properties: { data: { $ref: '#/components/schemas/WorkspaceActionDetail' } },
+        },
+        WorkspaceActionAvailability: {
+          type: 'object',
+          required: [
+            'toolKey',
+            'integrationKey',
+            'name',
+            'shortDescription',
+            'integrationName',
+            'category',
+            'sideEffect',
+            'availability',
+            'enabled',
+          ],
+          properties: {
+            toolKey: { type: 'string', example: 'shopify__get_order' },
+            integrationKey: { type: 'string', example: 'shopify' },
+            name: { type: 'string', example: 'Retrieve Order' },
+            shortDescription: {
+              type: 'string',
+              example: 'Look up a customer order status and line items.',
+            },
+            integrationName: { type: 'string', example: 'Shopify' },
+            category: {
+              type: 'string',
+              enum: [...ACTION_CATEGORY_VALUES],
+              example: 'ecommerce',
+            },
+            sideEffect: { type: 'string', enum: [...ACTION_SIDE_EFFECT_VALUES], example: 'read' },
+            availability: {
+              type: 'string',
+              enum: [...ACTION_AVAILABILITY_VALUES],
+              example: 'disabled',
+            },
+            enabled: { type: 'boolean', example: false },
+          },
+        },
+        WorkspaceActionAvailabilityResponse: {
+          type: 'object',
+          required: ['data'],
+          properties: { data: { $ref: '#/components/schemas/WorkspaceActionAvailability' } },
         },
         AgentAssignedSource: {
           type: 'object',
@@ -1587,6 +1986,7 @@ export function buildClientOpenApiDocument(): Record<string, unknown> {
             },
           },
         },
+        SetActionAvailabilityRequest: zodToOpenApiSchema(setActionAvailabilitySchema),
       },
       responses: {
         MalformedRequest: {

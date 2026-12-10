@@ -39,6 +39,19 @@ Use one `###` heading per workflow. Prefer 4 to 8 workflows per feature page. A 
 4. `## N. Future work`
 5. `## N. Decisions`
 
+## Readability & formatting
+
+Optimize Markdown for **fast human review and vertical scanning**, not minimal line count. Vertical whitespace is free; horizontal crowding is tiring to read.
+
+- **Lead with the point (progressive disclosure):** Open with a 1–2 sentence goal and key decisions; keep reference links, blueprints, and deep mechanics below them.
+- **One idea per line:** Never pack multiple deliverables, test cases, fields, routes, or rules into one comma-, slash-, or `+`-separated line or table cell.
+- **Tables or bullets for 3+ identifiers:** Never string 3+ long camelCase/snake_case function, type, or field names onto one prose line—use a 2-column `Export | Purpose` table or one-per-line bullets.
+- **Plain product language in briefs:** Keep `brief.md` in plain user-facing language; leave exact parameter names, file paths, and types in `plan.md`, `schema.dbml`, or OpenAPI.
+- **No semicolon chains or stacked parentheticals:** If a bullet, AC, or table cell needs `;` or more than one `(...)` clause, split it into short bullets.
+- **Labels above flat lists (no 1-child nesting):** Write a bold label (`**Scope**`, `**Key tests**`) or `####` heading above flat bullets instead of `- **Topic:** a, b, c` or a bullet with one indented child.
+- **Use structured blocks for data and flows:** Put payload shapes and deltas in fenced `jsonc`/`diff` blocks, multi-step/state flows in Mermaid diagrams, and branching matrices in compact tables (short scannable cells).
+- **Say it once and cut noise:** Link to OpenAPI or `schema.dbml` instead of repeating field lists, omit redundant `Areas:` dumps when deliverables already name their modules, and avoid opaque internal IDs (e.g. raw design-node hashes) in prose.
+
 ## Validation
 
 Run `bash bin/check-backend-docs.sh` after editing these docs. It checks links, fences, flat workflow shape, the API outline, schema invariants, README presence, and stale structure assumptions. See [docs/README.md](../README.md) for the directory map.

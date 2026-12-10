@@ -44,7 +44,7 @@ Server startup loads runtime secrets from Infisical (`api/.env.example` names bo
 | API design, error codes, OpenAPI rules | `docs/api/api-design-outline.md`, `docs/standards/engineering-conventions.md` |
 | Schema or database | `docs/database/schema.dbml`, `docs/database/database.md` |
 | Feature workflow | `docs/features/<feature>.md`, `docs/standards/document-conventions.md` |
-| AI Service boundary (protected; edit only if asked; read section only) | `docs/ai-service-integration/ai-service-contract.md` |
+| AI Service boundary (protected; edit only if asked; read section only) | `docs/ai-service-integration/ai-service-contract.md`, `docs/ai-service-integration/contract-updates-pending.md` |
 | Public GitBook docs (cross-team, Apidog-linked) | skill `gitbook-docs`, `.agents/skills/gitbook-docs/SKILL.md` |
 | Routine `api/` code & golden blueprints | skill `express-api`, `api/src/modules/workspaces/` (minimal CRUD+auth), `api/src/modules/auth/` (multi-workflow+tx), `api/tests/helpers/test-runtime.ts` (PGlite) |
 | Testing strategy & readable test standards | `docs/development/testing.md` |

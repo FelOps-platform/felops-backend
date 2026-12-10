@@ -1,8 +1,14 @@
 import { getDb } from '../../../config/db.js';
 import type { DbExecutor } from '../../../config/db.js';
 import { NotFoundError, UnprocessableEntityError } from '../../../errors/app-error.js';
-import { getActionCatalog } from '../../actions/action-catalog.js';
-import type { ActionCatalogEntry } from '../../actions/action-catalog.js';
+import { DEFAULT_LOCALE } from '../../../shared/locale.js';
+import type { SupportedLocale } from '../../../shared/locale.js';
+import {
+  deriveActionAvailability,
+  getActionCatalog,
+  resolveActionTranslations,
+} from '../../actions/action-catalog.js';
+import type { ActionCatalogEntry, ActionSideEffect } from '../../actions/action-catalog.js';
 import { assertOwnedWorkspace } from '../../workspaces/workspaces.service.js';
 import { AGENT_RESOURCE_NAME } from '../agents.constants.js';
 import { toAgentAssignedSourceDto } from '../agents.mapper.js';
@@ -45,12 +51,16 @@ interface WorkspaceActionContext {
 
 interface DerivedActionState {
   integrationKey: string | null;
+  name: string | null;
+  shortDescription: string | null;
+  integrationName: string | null;
+  sideEffect: ActionSideEffect | null;
   availability: AgentActionAvailability;
   invalidReason: 'unknown' | 'unavailable' | 'disabled' | null;
 }
 
 export async function loadAgentAssignedActions(
-  input: { workspaceId: number; agentId: number },
+  input: { workspaceId: number; agentId: number; locale?: SupportedLocale },
   tx: DbExecutor = getDb(),
 ): Promise<AgentAssignedActionDto[]> {
   const grants = await listAgentActionGrants(input.agentId, tx);
@@ -61,7 +71,7 @@ export async function loadAgentAssignedActions(
     { workspaceId: input.workspaceId, toolKeys: grants.map((grant) => grant.toolKey) },
     tx,
   );
-  return mapGrantsToDtos(grants, context);
+  return mapGrantsToDtos(grants, context, input.locale ?? DEFAULT_LOCALE);
 }
 
 export async function loadAgentAssignedSources(
@@ -122,7 +132,9 @@ export async function replaceAgentActions(input: {
   workspaceId: number;
   agentId: number;
   actions: NewActionGrant[];
+  locale?: SupportedLocale;
 }): Promise<AgentAssignedActionDto[]> {
+  const locale = input.locale ?? DEFAULT_LOCALE;
   return getDb().transaction(async (tx) => {
     await assertLockedOwnedAgent(input, tx);
 
@@ -146,7 +158,7 @@ export async function replaceAgentActions(input: {
     const toRemove: string[] = [];
     const toUpdate: NewActionGrant[] = [];
     for (const grant of existingGrants) {
-      if (deriveActionState(grant.toolKey, context).availability !== 'enabled') {
+      if (deriveActionState(grant.toolKey, context, locale).availability !== 'enabled') {
         continue;
       }
       const requested = requestedByKey.get(grant.toolKey);
@@ -162,7 +174,7 @@ export async function replaceAgentActions(input: {
     await insertAgentActionGrants({ agentId: input.agentId, grants: addedActions }, tx);
 
     const finalGrants = await listAgentActionGrants(input.agentId, tx);
-    return mapGrantsToDtos(finalGrants, context);
+    return mapGrantsToDtos(finalGrants, context, locale);
   });
 }
 
@@ -267,7 +279,7 @@ function collectNewActionValidation(
   const errors: AssignmentValidationDetail[] = [];
 
   for (const action of addedActions) {
-    const state = deriveActionState(action.toolKey, context);
+    const state = deriveActionState(action.toolKey, context, DEFAULT_LOCALE);
     if (state.invalidReason) {
       errors.push({
         field: 'actions',
@@ -280,45 +292,67 @@ function collectNewActionValidation(
   return errors;
 }
 
-function deriveActionState(toolKey: string, context: WorkspaceActionContext): DerivedActionState {
+function deriveActionState(
+  toolKey: string,
+  context: WorkspaceActionContext,
+  locale: SupportedLocale,
+): DerivedActionState {
   const entry = context.catalog.get(toolKey);
   if (!entry) {
-    return { integrationKey: null, availability: 'unavailable', invalidReason: 'unknown' };
+    return {
+      integrationKey: null,
+      name: null,
+      shortDescription: null,
+      integrationName: null,
+      sideEffect: null,
+      availability: 'unavailable',
+      invalidReason: 'unknown',
+    };
   }
 
-  // Connection health takes precedence over workspace disable overrides (ADR-0009).
-  if (context.integrationStatusByKey.get(entry.integrationKey) !== 'connected') {
+  const translations = resolveActionTranslations(entry, locale);
+  if (entry.deprecated) {
     return {
       integrationKey: entry.integrationKey,
+      name: translations.name,
+      shortDescription: translations.shortDescription,
+      integrationName: entry.integrationName,
+      sideEffect: entry.sideEffect,
       availability: 'unavailable',
       invalidReason: 'unavailable',
     };
   }
 
-  if (context.actionEnabledByKey.get(toolKey) === false) {
-    return {
-      integrationKey: entry.integrationKey,
-      availability: 'disabled',
-      invalidReason: 'disabled',
-    };
-  }
+  const availability = deriveActionAvailability({
+    integrationStatus: context.integrationStatusByKey.get(entry.integrationKey),
+    workspaceSettingEnabled: context.actionEnabledByKey.get(toolKey),
+  });
 
   return {
     integrationKey: entry.integrationKey,
-    availability: 'enabled',
-    invalidReason: null,
+    name: translations.name,
+    shortDescription: translations.shortDescription,
+    integrationName: entry.integrationName,
+    sideEffect: entry.sideEffect,
+    availability,
+    invalidReason: availability === 'enabled' ? null : availability,
   };
 }
 
 function mapGrantsToDtos(
   grants: AgentActionGrantRecord[],
   context: WorkspaceActionContext,
+  locale: SupportedLocale,
 ): AgentAssignedActionDto[] {
   return grants.map((grant) => {
-    const state = deriveActionState(grant.toolKey, context);
+    const state = deriveActionState(grant.toolKey, context, locale);
     return {
       toolKey: grant.toolKey,
       integrationKey: state.integrationKey,
+      name: state.name,
+      shortDescription: state.shortDescription,
+      integrationName: state.integrationName,
+      sideEffect: state.sideEffect,
       availability: state.availability,
       requiresApproval: grant.requiresApproval,
     };

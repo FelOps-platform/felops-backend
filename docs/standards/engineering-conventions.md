@@ -242,10 +242,23 @@ boundaries.
 
 ## Localization
 
-The frontend owns static labels, descriptions, and category labels for integrations, actions, and
-channel types. The Backend sends stable keys and user-owned text only. LLM-facing action
-descriptions are not used for display. Unknown keys fall back to the key plus an update-required
-state, without hiding rows or removing existing grants.
+Per [ADR-0012](../adr/ADR-0012-backend-localized-catalog-metadata.md), apply a three-tier ownership
+split when deciding whether text is localized on the frontend or Backend:
+
+1. **Finite, mostly static enums → frontend localization.** The Backend validates, filters, and
+   returns stable lowercase slugs (`category`, `sideEffect`, `availability`, `connectionStatus`,
+   `knowledge.type`, `channel_type`); the frontend translates them alongside static UI chrome and
+   error/status copy.
+2. **Proper-noun brand names → canonical Backend string.** Integration brand names (`Shopify`,
+   `Slack`, `Salesforce`) stay untranslated across locales (`integrationName`, integration `name`).
+3. **Extensible per-item catalog copy → Backend localized.** Copy that grows with each new catalog
+   entry (action `name` and `shortDescription`, integration `description`) lives in the Backend code
+   catalog with compile-time required entries for every supported locale (`en`, `ar`), resolved from
+   `Accept-Language` with `en` fallback.
+
+LLM-facing action descriptions remain internal to the AI Service and are never returned to clients.
+Historical or removed catalog entries return `null` labels so the frontend falls back safely to raw
+keys without hiding rows or removing existing grants.
 
 See the [API outline](../api/api-design-outline.md) for the response rules.
 

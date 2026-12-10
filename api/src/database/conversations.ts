@@ -13,6 +13,7 @@ import { agents, workspacesChannels } from './agents.js';
 import { users } from './auth.js';
 import { approvalStatusEnum, executionStatusEnum, messageSenderTypeEnum } from './enums.js';
 import { workspaces } from './workspaces.js';
+import type { LocalizedRecord } from '../shared/locale.js';
 
 export const conversations = pgTable(
   'conversations',
@@ -95,7 +96,7 @@ export const approvals = pgTable(
     toolKey: varchar('tool_key', { length: 100 }).notNull(),
     integrationKey: varchar('integration_key', { length: 50 }).notNull(),
     params: jsonb('params').$type<Record<string, unknown>>().notNull().default({}),
-    effectSummary: varchar('effect_summary', { length: 1000 }).notNull(),
+    effectSummary: jsonb('effect_summary').$type<LocalizedRecord<string>>().notNull(),
     status: approvalStatusEnum('status').notNull().default('pending'),
     decidedBy: integer('decided_by').references(() => users.id, { onDelete: 'set null' }),
     note: varchar('note', { length: 1000 }),

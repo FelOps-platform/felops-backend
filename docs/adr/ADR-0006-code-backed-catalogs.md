@@ -1,9 +1,11 @@
 # ADR-0006: Code-backed integration, action, and channel definitions
 
-Status: Accepted
+Status: Accepted (display-text ownership for integrations and actions amended by ADR-0012)
 Date: 2026-11-17
 Deciders: FelOps backend team
 Area: architecture, data
+
+> **Amendment (ADR-0012):** Code-backed definitions and zero-DB-catalog storage remain current. Display-text ownership is amended by [ADR-0012](ADR-0012-backend-localized-catalog-metadata.md) under a three-tier rule: Backend owns canonical brand names and localized per-item copy (`Accept-Language` with `en` fallback), kept strictly separate from LLM-facing action descriptions; frontend localization owns static UI chrome and finite static enums (`category`, `sideEffect`, `availability`, `channel_type`).
 
 ## Context
 

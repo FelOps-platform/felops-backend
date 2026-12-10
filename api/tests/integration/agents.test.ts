@@ -10,6 +10,8 @@ import { agentsKnowledgeSources, knowledgeSources } from '@/database/knowledge.j
 import { setActionCatalog } from '@/modules/actions/action-catalog.js';
 import type { ActionCatalogEntry } from '@/modules/actions/action-catalog.js';
 import { insertWorkspace } from '@/modules/workspaces/workspaces.repository.js';
+import { makeTestActionEntry } from '../helpers/test-action-catalog.js';
+import type { TestActionEntryOverrides } from '../helpers/test-action-catalog.js';
 import { createTestRuntime, seedOwner } from '../helpers/test-runtime.js';
 import type { TestRuntime } from '../helpers/test-runtime.js';
 
@@ -93,14 +95,12 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
 
   function makeCatalogEntry(
     toolKey: string,
-    overrides?: Partial<Omit<ActionCatalogEntry, 'toolKey'>>,
+    overrides?: Partial<Omit<TestActionEntryOverrides, 'toolKey'>>,
   ): ActionCatalogEntry {
-    return {
+    return makeTestActionEntry({
       toolKey,
-      integrationKey: overrides?.integrationKey ?? toolKey.split('__')[0],
-      sideEffect: overrides?.sideEffect ?? 'read',
-      defaultRequiresApproval: overrides?.defaultRequiresApproval ?? false,
-    };
+      ...overrides,
+    });
   }
 
   async function seedIntegration(input: {
@@ -656,7 +656,7 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
         jobId: 'job-1',
         toolKey: 'vondera__create_order',
         integrationKey: 'vondera',
-        effectSummary: 'Create order #100',
+        effectSummary: { en: 'Create order #100', ar: 'إنشاء الطلب #100' },
       });
 
       const deleted = await send(app, ['delete', `${base}/${agent.id}`], owner.token);
@@ -703,7 +703,6 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
         makeCatalogEntry('vondera__get_product'),
         makeCatalogEntry('vondera__create_order', {
           sideEffect: 'write',
-          defaultRequiresApproval: true,
         }),
         makeCatalogEntry('vondera__disabled_op'),
         makeCatalogEntry('shopify__list_orders'),
@@ -836,12 +835,20 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
         {
           toolKey: 'vondera__create_order',
           integrationKey: 'vondera',
+          name: 'Create Order',
+          shortDescription: 'Create Order via Vondera.',
+          integrationName: 'Vondera',
+          sideEffect: 'write',
           availability: 'enabled',
           requiresApproval: false,
         },
         {
           toolKey: 'vondera__get_product',
           integrationKey: 'vondera',
+          name: 'Get Product',
+          shortDescription: 'Get Product via Vondera.',
+          integrationName: 'Vondera',
+          sideEffect: 'read',
           availability: 'enabled',
           requiresApproval: true,
         },
@@ -924,24 +931,40 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
         {
           toolKey: 'legacy__removed',
           integrationKey: null,
+          name: null,
+          shortDescription: null,
+          integrationName: null,
+          sideEffect: null,
           availability: 'unavailable',
           requiresApproval: true,
         },
         {
           toolKey: 'shopify__list_orders',
           integrationKey: 'shopify',
+          name: 'List Orders',
+          shortDescription: 'List Orders via Shopify.',
+          integrationName: 'Shopify',
+          sideEffect: 'read',
           availability: 'unavailable',
           requiresApproval: false,
         },
         {
           toolKey: 'vondera__create_order',
           integrationKey: 'vondera',
+          name: 'Create Order',
+          shortDescription: 'Create Order via Vondera.',
+          integrationName: 'Vondera',
+          sideEffect: 'write',
           availability: 'enabled',
           requiresApproval: true,
         },
         {
           toolKey: 'vondera__get_product',
           integrationKey: 'vondera',
+          name: 'Get Product',
+          shortDescription: 'Get Product via Vondera.',
+          integrationName: 'Vondera',
+          sideEffect: 'read',
           availability: 'disabled',
           requiresApproval: false,
         },
@@ -949,6 +972,153 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
       expect(detail.body.data.assignedSources).toMatchObject([
         { id: srcPdf.id, availability: 'ready' },
         { id: srcUrl.id, availability: 'failed' },
+      ]);
+    });
+
+    it('localizes assignedActions display fields from Accept-Language header', async () => {
+      const app = createApp();
+      const owner = await seedOwner({ email: 'hana@acm.com' });
+      const base = `/api/v1/workspaces/${owner.workspace.id}/agents`;
+
+      setActionCatalog([
+        makeTestActionEntry({
+          toolKey: 'shopify__get_order',
+          integrationKey: 'shopify',
+          integrationName: 'Shopify',
+          category: 'ecommerce',
+          sideEffect: 'read',
+          translations: {
+            en: {
+              name: 'Retrieve Order',
+              shortDescription: 'Look up order details.',
+            },
+            ar: {
+              name: 'استرجاع الطلب',
+              shortDescription: 'عرض تفاصيل الطلب.',
+            },
+          },
+        }),
+      ]);
+      await seedIntegration({
+        workspaceId: owner.workspace.id,
+        integrationKey: 'shopify',
+        status: 'connected',
+      });
+
+      const agent = await createAgentViaApi(app, {
+        workspaceId: owner.workspace.id,
+        token: owner.token,
+        name: 'Order Agent',
+        actions: [{ toolKey: 'shopify__get_order', requiresApproval: false }],
+      });
+
+      const res = await request(app)
+        .get(`${base}/${agent.id}`)
+        .set('Authorization', `Bearer ${owner.token}`)
+        .set('Accept-Language', 'ar');
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.assignedActions).toEqual([
+        {
+          toolKey: 'shopify__get_order',
+          integrationKey: 'shopify',
+          name: 'استرجاع الطلب',
+          shortDescription: 'عرض تفاصيل الطلب.',
+          integrationName: 'Shopify',
+          sideEffect: 'read',
+          availability: 'enabled',
+          requiresApproval: false,
+        },
+      ]);
+    });
+
+    it('rejects assigning deprecated actions and preserves existing deprecated grants as locked unavailable with labels', async () => {
+      const app = createApp();
+      const owner = await seedOwner({ email: 'hana@acm.com' });
+      const base = `/api/v1/workspaces/${owner.workspace.id}/agents`;
+
+      setActionCatalog([
+        makeTestActionEntry({
+          toolKey: 'shopify__get_order',
+          integrationKey: 'shopify',
+          sideEffect: 'read',
+        }),
+        makeTestActionEntry({
+          toolKey: 'shopify__legacy_sync',
+          integrationKey: 'shopify',
+          integrationName: 'Shopify',
+          category: 'ecommerce',
+          sideEffect: 'write',
+          deprecated: true,
+          translations: {
+            en: {
+              name: 'Legacy Sync',
+              shortDescription: 'Deprecated sync action.',
+            },
+            ar: {
+              name: 'مزامنة قديمة',
+              shortDescription: 'إجراء مزامنة متوقف.',
+            },
+          },
+        }),
+      ]);
+      await seedIntegration({
+        workspaceId: owner.workspace.id,
+        integrationKey: 'shopify',
+        status: 'connected',
+      });
+
+      const rejected = await send(
+        app,
+        [
+          'post',
+          base,
+          {
+            name: 'Deprecated Test',
+            instructions: 'Help.',
+            actions: [{ toolKey: 'shopify__legacy_sync', requiresApproval: false }],
+          },
+        ],
+        owner.token,
+      );
+      expect(rejected.status).toBe(422);
+      expect(rejected.body.error.details).toEqual([
+        {
+          field: 'actions',
+          code: 'invalid_action',
+          params: { toolKey: 'shopify__legacy_sync', reason: 'unavailable' },
+        },
+      ]);
+
+      const agent = await createAgentViaApi(app, {
+        workspaceId: owner.workspace.id,
+        token: owner.token,
+        name: 'Existing Grant Agent',
+        actions: [{ toolKey: 'shopify__get_order', requiresApproval: false }],
+      });
+      await getDb().insert(agentsActions).values({
+        agentId: agent.id,
+        toolKey: 'shopify__legacy_sync',
+        requiresApproval: true,
+      });
+
+      const replaced = await send(
+        app,
+        ['put', `${base}/${agent.id}/actions`, { actions: [] }],
+        owner.token,
+      );
+      expect(replaced.status).toBe(200);
+      expect(replaced.body.data).toEqual([
+        {
+          toolKey: 'shopify__legacy_sync',
+          integrationKey: 'shopify',
+          name: 'Legacy Sync',
+          shortDescription: 'Deprecated sync action.',
+          integrationName: 'Shopify',
+          sideEffect: 'write',
+          availability: 'unavailable',
+          requiresApproval: true,
+        },
       ]);
     });
   });
@@ -961,7 +1131,7 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
       setActionCatalog([
         makeCatalogEntry('vondera__a_keep'),
         makeCatalogEntry('vondera__b_remove'),
-        makeCatalogEntry('vondera__c_add', { sideEffect: 'write', defaultRequiresApproval: true }),
+        makeCatalogEntry('vondera__c_add', { sideEffect: 'write' }),
         makeCatalogEntry('vondera__d_disabled'),
         makeCatalogEntry('shopify__e_invalid'),
         makeCatalogEntry('stripe__f_unconnected'),
@@ -1097,30 +1267,50 @@ describe('Agents HTTP integration (/api/v1/workspaces/:workspaceId/agents)', () 
         {
           toolKey: 'legacy__unknown',
           integrationKey: null,
+          name: null,
+          shortDescription: null,
+          integrationName: null,
+          sideEffect: null,
           availability: 'unavailable',
           requiresApproval: true,
         },
         {
           toolKey: 'shopify__e_invalid',
           integrationKey: 'shopify',
+          name: 'E Invalid',
+          shortDescription: 'E Invalid via Shopify.',
+          integrationName: 'Shopify',
+          sideEffect: 'read',
           availability: 'unavailable',
           requiresApproval: false,
         },
         {
           toolKey: 'vondera__a_keep',
           integrationKey: 'vondera',
+          name: 'A Keep',
+          shortDescription: 'A Keep via Vondera.',
+          integrationName: 'Vondera',
+          sideEffect: 'read',
           availability: 'enabled',
           requiresApproval: false,
         },
         {
           toolKey: 'vondera__c_add',
           integrationKey: 'vondera',
+          name: 'C Add',
+          shortDescription: 'C Add via Vondera.',
+          integrationName: 'Vondera',
+          sideEffect: 'write',
           availability: 'enabled',
           requiresApproval: false,
         },
         {
           toolKey: 'vondera__d_disabled',
           integrationKey: 'vondera',
+          name: 'D Disabled',
+          shortDescription: 'D Disabled via Vondera.',
+          integrationName: 'Vondera',
+          sideEffect: 'read',
           availability: 'disabled',
           requiresApproval: false,
         },

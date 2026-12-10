@@ -63,7 +63,7 @@ Action availability is owned by [Actions](actions.md); source readiness by [Know
 - **Flow:**
   1. The agent detail response includes `assignedActions` without pagination.
   2. The frontend uses each action's `toolKey` as the selected key.
-  3. The frontend sends `GET /workspaces/{workspace_id}/actions?page=1&limit=20&search=&integration_key=&availability=`.
+  3. The frontend sends `GET /workspaces/{workspace_id}/actions?page=1&limit=20&search=&integration_key=&category=&availability=&side_effect=`.
   4. The frontend renders one flat list of workspace actions. Rows matching an assigned `toolKey` are checked, not duplicated.
   5. The user selects the actions the agent may request and toggles `requiresApproval` for enabled actions.
   6. The frontend sends `PUT /workspaces/{workspace_id}/agents/{agent_id}/actions` with the full `actions` set (`[{ toolKey, requiresApproval }]`). Locked (`disabled`, `unavailable`, or unknown) grants keep both their assignment and stored `requiresApproval` unchanged.

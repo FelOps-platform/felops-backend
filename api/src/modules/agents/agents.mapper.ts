@@ -1,3 +1,4 @@
+import type { ActionAvailability, ActionSideEffect } from '../actions/action-catalog.js';
 import { INSTRUCTION_SUMMARY_MAX_LENGTH } from './agents.constants.js';
 import type {
   AgentRecord,
@@ -5,13 +6,17 @@ import type {
   WorkspaceKnowledgeSourceRecord,
 } from './agents.repository.js';
 
-export type AgentActionAvailability = 'enabled' | 'disabled' | 'unavailable';
+export type AgentActionAvailability = ActionAvailability;
 export type AgentKnowledgeSourceType = 'pdf' | 'docx' | 'txt' | 'url';
 export type AgentKnowledgeSourceAvailability = 'ready' | 'processing' | 'failed';
 
 export interface AgentAssignedActionDto {
   toolKey: string;
   integrationKey: string | null;
+  name: string | null;
+  shortDescription: string | null;
+  integrationName: string | null;
+  sideEffect: ActionSideEffect | null;
   availability: AgentActionAvailability;
   requiresApproval: boolean;
 }

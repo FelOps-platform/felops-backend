@@ -12,10 +12,10 @@ Connection state is owned by [Integrations](integrations.md); agent grants are c
 
 - **Where:** Actions page.
 - **Flow:**
-  1. The frontend sends `GET /workspaces/{workspace_id}/actions?page=1&limit=20&search=&integration_key=&availability=`.
-  2. The Backend returns a paginated list with tool keys, integration keys, read/write type, availability, assigned-agent counts, and the catalog version, plus aggregate action stats: `Enabled`, `Disabled`, and `Unavailable`.
-  3. The frontend renders localized action names, descriptions, and integration labels.
-  4. Search and filters narrow the list by integration and category.
+  1. The frontend sends `GET /workspaces/{workspace_id}/actions?page=1&limit=20&search=&integration_key=&category=&availability=&side_effect=`.
+  2. The Backend returns a paginated list with tool keys, integration keys, canonical `integrationName`, localized action `name` and `shortDescription` (resolved via `Accept-Language` with `en` fallback), static `category` enum slug, read/write type, availability, assigned-agent counts, and the catalog version, plus aggregate action stats: `Total`, `Enabled`, `Disabled`, and `Unavailable`.
+  3. The frontend renders the action names, descriptions, and integration brand names returned by the Backend, and translates finite enum slugs (`category`, `sideEffect`, `availability`) locally.
+  4. Search matches localized action text and keys; filters narrow the list by integration, `category` enum, availability, and read/write type.
   5. Selecting a row opens the action detail.
 - **Rules:**
   - The list includes all workspace actions from connected integrations, including invalid connections.
@@ -29,9 +29,8 @@ Connection state is owned by [Integrations](integrations.md); agent grants are c
 - **Where:** Action detail.
 - **Flow:**
   1. The frontend sends `GET /workspaces/{workspace_id}/actions/{tool_key}`.
-  2. The Backend returns read/write type, availability, the workspace setting, and assigned agents.
-  3. The frontend localizes the action and integration keys.
-  4. The frontend allows availability changes only when the connection is healthy.
+  2. The Backend returns canonical `integrationName`, localized `name` and `shortDescription`, static `category` enum slug, read/write type, availability, the workspace setting, and assigned agents.
+  3. The frontend renders the action detail and allows availability changes only when the connection is healthy.
 
 ### Set workspace action availability
 
@@ -94,4 +93,4 @@ stateDiagram-v2
 - The Backend owns the catalog registry, tool execution, credentials, and execution history.
 - Built-in handlers are selected by tool key in code.
 - The Backend verifies provider responses before storing execution results.
-- Action descriptions in the code registry are LLM-facing only. Frontend localization owns user-facing action names and descriptions.
+- LLM-facing action descriptions in the code registry are sent to the AI Service only and never returned to clients. Per [ADR-0012](../adr/ADR-0012-backend-localized-catalog-metadata.md), the Backend code catalog serves canonical `integrationName`, localized user-facing `name`, `shortDescription` via `Accept-Language` (with `en` fallback), and a static `category` enum slug translated by the frontend.

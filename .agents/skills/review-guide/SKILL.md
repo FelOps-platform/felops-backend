@@ -33,7 +33,8 @@ Inspect primary sources directly before writing—never draft from memory:
 - **Skip mechanical code checks:** Never tell the human to verify `WHERE` clauses, error-code mappings, `finally` cleanups, or Zod bounds that automated tests and the `reviewer` agent already proved.
 - **Lead with decisions & thresholds:** Surface every magic number, limit, timeout, storage strategy, or contract choice (e.g., `10 MB`, `10s`, `diskStorage`, sync vs. async) so the human can quickly approve or challenge it.
 - **Think like production ops (adversarial mindset):** Ask what breaks under real load, constrained RAM/CPU, hostile input, slow third parties, or multi-instance deploys—especially where tests use mocks.
-- **Zero repetition & short bullets:** 1–2 lines per bullet. One-line summary for passing automated checks; never add a separate bottom checklist.
+- **Zero repetition & vertical scannability:** Follow `docs/standards/document-conventions.md` (`## Readability & formatting`)—one idea per bullet, no comma-packed file or field dumps. Summarize passing automated checks in one line; never add a redundant bottom checklist.
+- **Give an explicit Reading Path (read vs. skip):** Never dump the full diff on the human. Call out the **2–4 core files** worth reading (migrations, public types/seams, and `*.service.ts` for tenancy, locks/transactions, error codes, and external I/O), list the key `it('...')` test titles to skim, and explicitly mark generated files (`snapshot.json`, `openapi.*.yaml`) and thin Express plumbing (`routes`, `controller`, `schemas`, `mapper`, `repository`) as safe to skip.
 
 ## 4. Output Template
 
@@ -75,12 +76,20 @@ sequenceDiagram
 
 - <External service, live permission setting, or multi-instance behavior mocked in CI that needs live verification or explicit acceptance>.
 
-## File Map *(Optional quick jump)*
+## Reading Path *(What to read vs. skip — ~15 min max)*
 
-| Area | Files | Notes |
-| --- | --- | --- |
-| Core | `service.ts`, `validator.ts` | <1-line summary> |
-| Plumbing & Specs | `routes.ts`, `openapi.yaml`, `*.test.ts` | Standard wiring, generated spec, PGlite tests |
+**Read first (2–4 files max)**
+- [`migration.sql`](file:///abs/path/to/migration.sql) — *(if present)* Check safety on existing rows.
+- [`core-seam.ts`](file:///abs/path/to/core-seam.ts) — Public types, enums, and cross-module boundaries.
+- [`feature.service.ts`](file:///abs/path/to/feature.service.ts) — Focus on tenancy, locks/transactions, error codes, and external I/O.
+
+**Skim test coverage (titles only, skip setup)**
+- `<Edge case 1 proven by integration test>`
+- `<Edge case 2 proven by integration test>`
+
+**Safe to skip** *(verified by TypeScript, ESLint, `openapi:check`, PGlite tests, and `reviewer`)*
+- Generated files: `snapshot.json`, `openapi.*.yaml`
+- Thin Express plumbing: `routes.ts`, `controller.ts`, `schemas.ts`, `mapper.ts`, `repository.ts`
 ````
 
 ## 5. Anti-Patterns

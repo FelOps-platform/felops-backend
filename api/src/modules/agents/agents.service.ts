@@ -2,6 +2,7 @@ import { getDb } from '../../config/db.js';
 import type { DbExecutor } from '../../config/db.js';
 import { ConflictError, NotFoundError, UnprocessableEntityError } from '../../errors/app-error.js';
 import { extractPgCode, PG_ERROR_CODES } from '../../errors/error-normalizer.js';
+import type { SupportedLocale } from '../../shared/locale.js';
 import { assertOwnedWorkspace } from '../workspaces/workspaces.service.js';
 import { AGENT_ERROR_CODES, AGENT_RESOURCE_NAME } from './agents.constants.js';
 import { toAgentDetailDto, toAgentSummaryDto } from './agents.mapper.js';
@@ -101,6 +102,7 @@ export async function createAgent(input: {
   instructions: string;
   actions?: NewActionGrant[];
   sourceIds?: number[];
+  locale?: SupportedLocale;
 }): Promise<AgentDetailDto> {
   const initialActions = input.actions ?? [];
   const uniqueSourceIds = [...new Set(input.sourceIds ?? [])];
@@ -128,6 +130,7 @@ export async function createAgent(input: {
           agentId: created.id,
           hasActions: initialActions.length > 0,
           hasSources: uniqueSourceIds.length > 0,
+          locale: input.locale,
         },
         tx,
       );
@@ -143,6 +146,7 @@ export async function getAgent(input: {
   userId: number;
   workspaceId: number;
   agentId: number;
+  locale?: SupportedLocale;
 }): Promise<AgentDetailDto> {
   await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId });
 
@@ -155,7 +159,11 @@ export async function getAgent(input: {
   }
 
   const [assignedActions, assignedSources] = await Promise.all([
-    loadAgentAssignedActions({ workspaceId: input.workspaceId, agentId: agent.id }),
+    loadAgentAssignedActions({
+      workspaceId: input.workspaceId,
+      agentId: agent.id,
+      locale: input.locale,
+    }),
     loadAgentAssignedSources({ workspaceId: input.workspaceId, agentId: agent.id }),
   ]);
 
@@ -225,14 +233,23 @@ async function validateInitialAssignments(
 }
 
 async function loadCreatedAgentAssignments(
-  input: { workspaceId: number; agentId: number; hasActions: boolean; hasSources: boolean },
+  input: {
+    workspaceId: number;
+    agentId: number;
+    hasActions: boolean;
+    hasSources: boolean;
+    locale?: SupportedLocale;
+  },
   tx: DbExecutor,
 ): Promise<{
   assignedActions: AgentAssignedActionDto[];
   assignedSources: AgentAssignedSourceDto[];
 }> {
   const assignedActions = input.hasActions
-    ? await loadAgentAssignedActions({ workspaceId: input.workspaceId, agentId: input.agentId }, tx)
+    ? await loadAgentAssignedActions(
+        { workspaceId: input.workspaceId, agentId: input.agentId, locale: input.locale },
+        tx,
+      )
     : [];
   const assignedSources = input.hasSources
     ? await loadAgentAssignedSources({ workspaceId: input.workspaceId, agentId: input.agentId }, tx)
