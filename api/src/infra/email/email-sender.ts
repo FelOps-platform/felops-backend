@@ -62,6 +62,8 @@ async function sendTemplateEmail(input: {
     signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
   });
 
+  await response.body?.cancel().catch(() => undefined);
+
   if (!response.ok) {
     // Do not include the EmailJS response body: it can contain recipient PII.
     throw new Error(`EmailJS send failed with status ${response.status}`);

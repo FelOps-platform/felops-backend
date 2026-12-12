@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { PG_INT4_MAX } from '../../shared/constants.js';
 import { DEFAULT_LIMIT, DEFAULT_PAGE, MAX_LIMIT } from '../../shared/pagination.js';
-import { EXECUTION_STATUS_VALUES } from './actions.constants.js';
+
+export const EXECUTION_STATUS_VALUES = ['running', 'succeeded', 'failed'] as const;
 
 export type ExecutionStatus = (typeof EXECUTION_STATUS_VALUES)[number];
 

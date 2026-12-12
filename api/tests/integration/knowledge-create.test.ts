@@ -9,7 +9,7 @@ import { createApp } from '@/app.js';
 import { getDb } from '@/config/db.js';
 import { knowledgeSources } from '@/database/knowledge.js';
 import { ServiceUnavailableError } from '@/errors/app-error.js';
-import { dispatchKnowledgeSource } from '@/infra/ai-service/knowledge-client.js';
+import { dispatchKnowledgeSource } from '@/infra/ai-service/knowledge/knowledge-client.js';
 import {
   createPresignedDownloadUrl,
   deleteObject,
@@ -23,7 +23,7 @@ vi.mock('node:dns/promises', () => ({
   lookup: vi.fn(),
 }));
 
-vi.mock('@/infra/ai-service/knowledge-client.js', () => ({
+vi.mock('@/infra/ai-service/knowledge/knowledge-client.js', () => ({
   dispatchKnowledgeSource: vi.fn(),
   retryKnowledgeSourceIngestion: vi.fn(),
   purgeKnowledgeSource: vi.fn(),

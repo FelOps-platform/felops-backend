@@ -227,9 +227,12 @@ paths:
       summary: Receive AI Service webhook event
       description: Receives asynchronous event callbacks from the AI Service. Claims event_id durably in
         PostgreSQL (processed_webhook_events) inside the same transaction as the handler (rolling
-        back on failure so retries succeed), updates workspace knowledge source status on
-        ingestion.status events (keeping ready strictly terminal, ignoring stale processing
-        regressions and deleted/missing sources), and ignores unknown future event types with 204.
+        back on failure so retries succeed). Handles ingestion.status (updating workspace knowledge
+        source status while keeping ready strictly terminal), approval.required (creating an
+        idempotent pending approval with a frozen localized effect_summary snapshot and zero
+        executions, or logging and returning 204 if the conversation is missing), approval.resolved
+        (reconciling pending approvals without overwriting already-decided rows), and ignores
+        unknown future event types with 204.
       operationId: receiveAiWebhook
       security:
         - aiIdentityToken: []
@@ -279,6 +282,38 @@ paths:
                     status: processing
                     chunks: null
                     error: null
+              approvalRequired:
+                summary: Tool execution paused pending human approval
+                value:
+                  event_id: evt_01JDF9A1E6F7G8H9J0K1L2M3N4
+                  ts: 2026-12-09T10:00:00.000Z
+                  type: approval.required
+                  workspace_id: 3
+                  agent_id: 7
+                  conversation_id: 101
+                  job_id: 9f5c2e1a-1234-4567-89ab-cdef01234567
+                  data:
+                    approval_id: 550e8400-e29b-41d4-a716-446655440000
+                    tool_key: shopify__refund_order
+                    integration_key: shopify
+                    params:
+                      orderId: "1042"
+                      amount: 250
+                    effect_summary: Refund 250 for Shopify order 1042.
+              approvalResolved:
+                summary: Approval decision reconciled by AI Service
+                value:
+                  event_id: evt_01JDF9A2F7G8H9J0K1L2M3N4P5
+                  ts: 2026-12-09T10:05:00.000Z
+                  type: approval.resolved
+                  workspace_id: 3
+                  agent_id: 7
+                  conversation_id: 101
+                  job_id: c41d8a07-1234-4567-89ab-cdef01234567
+                  data:
+                    approval_id: 550e8400-e29b-41d4-a716-446655440000
+                    decision: approved
+                    approver_id: 1
               unknownFutureEvent:
                 summary: Unknown future event type (ignored with 204)
                 value:
@@ -581,10 +616,12 @@ components:
           minLength: 1
           maxLength: 255
         data:
-          description: Event-specific payload. Must conform to IngestionStatusData when type is
-            ingestion.status.
+          description: Event-specific payload. Must conform to IngestionStatusData (ingestion.status),
+            ApprovalRequiredData (approval.required), or ApprovalResolvedData (approval.resolved).
           anyOf:
             - $ref: "#/components/schemas/IngestionStatusData"
+            - $ref: "#/components/schemas/ApprovalRequiredData"
+            - $ref: "#/components/schemas/ApprovalResolvedData"
             - type: object
               additionalProperties: true
       required:
@@ -618,6 +655,56 @@ components:
       required:
         - source_id
         - status
+      additionalProperties: false
+    ApprovalRequiredData:
+      type: object
+      properties:
+        approval_id:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        tool_key:
+          type: string
+          minLength: 1
+          maxLength: 100
+        integration_key:
+          type: string
+          minLength: 1
+          maxLength: 50
+        params:
+          type: object
+          additionalProperties: {}
+        effect_summary:
+          nullable: true
+          type: string
+          minLength: 1
+          maxLength: 1000
+      required:
+        - approval_id
+        - tool_key
+        - integration_key
+        - params
+      additionalProperties: false
+    ApprovalResolvedData:
+      type: object
+      properties:
+        approval_id:
+          type: string
+          format: uuid
+          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+        decision:
+          type: string
+          enum:
+            - approved
+            - rejected
+        approver_id:
+          nullable: true
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+      required:
+        - approval_id
+        - decision
       additionalProperties: false
   responses:
     MalformedRequest:

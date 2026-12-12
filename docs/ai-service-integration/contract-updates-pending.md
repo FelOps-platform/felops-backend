@@ -54,3 +54,18 @@ Replace the `effect_summary` string comparison with structural checks on the pau
 
 - **Slice 2 (`GET /internal/catalog`):** Return the 7 fields shown above (no summary templates).
 - **Slice 3 (`POST /webhooks/ai` — `approval.required`):** Accept optional `data.effect_summary` and persist the frozen `{ en, ar }` snapshot rendered from `ActionCatalogEntry.translations[locale].effectSummaryTemplate` + `params`.
+
+---
+
+## 2. Explicit `approval_id` idempotency on `POST /workspaces/{workspace_id}/approvals/{approval_id}/decision`
+
+- **Status:** Pending AI team sign-off
+- **Affected sections:** §5.2 of [ai-service-contract.md](ai-service-contract.md)
+
+### Why
+
+If `felops-ai` accepts an approval decision and starts resuming the run, but the `202 { job_id }` response drops or exceeds the Backend's 15s timeout, the Backend reverts the approval back to `pending` and returns `503` so the user can retry. Without idempotency on `approval_id`, a user retry could trigger a second resume job.
+
+### Requested change
+
+Document explicitly in §5.2 that `POST /workspaces/{workspace_id}/approvals/{approval_id}/decision` is idempotent by `approval_id`: if a decision for that `approval_id` was already accepted, return `202` with the existing `job_id` without starting a duplicate resume job.
