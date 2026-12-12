@@ -20,3 +20,4 @@ export const ACTION_CATEGORY_VALUES = [
 
 export const ACTION_AVAILABILITY_VALUES = ['enabled', 'disabled', 'unavailable'] as const;
 export const ACTION_SIDE_EFFECT_VALUES = ['read', 'write'] as const;
+export const EXECUTION_STATUS_VALUES = ['running', 'succeeded', 'failed'] as const;

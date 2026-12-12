@@ -47,13 +47,14 @@ export async function checkAgentNameAvailability(input: {
   name: string;
   excludeAgentId?: number;
 }): Promise<AgentNameAvailabilityResult> {
-  await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId });
-
-  const isTaken = await existsAgentWithName({
-    workspaceId: input.workspaceId,
-    name: input.name,
-    excludeAgentId: input.excludeAgentId,
-  });
+  const [, isTaken] = await Promise.all([
+    assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId }),
+    existsAgentWithName({
+      workspaceId: input.workspaceId,
+      name: input.name,
+      excludeAgentId: input.excludeAgentId,
+    }),
+  ]);
 
   return { available: !isTaken };
 }
@@ -67,22 +68,20 @@ export async function listAgents(input: {
 }): Promise<ListAgentsResult> {
   await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId });
 
-  const total = await countAgentsByWorkspace({
-    workspaceId: input.workspaceId,
-    search: input.search,
-  });
-  const totalPages = total === 0 ? 0 : Math.ceil(total / input.limit);
   const offset = (input.page - 1) * input.limit;
-
-  const rows =
-    total === 0 || offset >= total
-      ? []
-      : await listAgentsByWorkspace({
-          workspaceId: input.workspaceId,
-          search: input.search,
-          limit: input.limit,
-          offset,
-        });
+  const [total, rows] = await Promise.all([
+    countAgentsByWorkspace({
+      workspaceId: input.workspaceId,
+      search: input.search,
+    }),
+    listAgentsByWorkspace({
+      workspaceId: input.workspaceId,
+      search: input.search,
+      limit: input.limit,
+      offset,
+    }),
+  ]);
+  const totalPages = total === 0 ? 0 : Math.ceil(total / input.limit);
 
   return {
     data: rows.map(toAgentSummaryDto),
@@ -148,12 +147,13 @@ export async function getAgent(input: {
   agentId: number;
   locale?: SupportedLocale;
 }): Promise<AgentDetailDto> {
-  await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId });
-
-  const agent = await findAgentById({
-    workspaceId: input.workspaceId,
-    agentId: input.agentId,
-  });
+  const [, agent] = await Promise.all([
+    assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId }),
+    findAgentById({
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+    }),
+  ]);
   if (!agent) {
     throw createAgentNotFoundError();
   }

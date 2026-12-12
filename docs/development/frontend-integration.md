@@ -6,13 +6,13 @@ Related: [Auth workflows](../features/auth.md), [API outline](../api/api-design-
 
 ## Deployed API
 
-The Backend is deployed on Render:
+The Backend is deployed on Heroku (Basic dyno):
 
 ```text
-https://felops-backend.onrender.com/api/v1
+https://felops-6fae6a35a121.herokuapp.com/api/v1
 ```
 
-Health check: `GET https://felops-backend.onrender.com/api/v1/health` (verified 2026-11-27). Use this URL as the local dev proxy target and as the smoke-test `--url`. There is no deployed frontend yet; add its origin to `CORS_ORIGINS` when it exists.
+Health check: `GET https://felops-6fae6a35a121.herokuapp.com/api/v1/health`. Use this URL as the local dev proxy target and as the smoke-test `--url`. There is no deployed frontend yet; add its origin to `CORS_ORIGINS` when it exists.
 
 ## 1. Token transport
 
@@ -61,7 +61,7 @@ Examples:
 | `app.example.com` / `api.example.com` | No           | Yes        |
 | `localhost:3000` / `localhost:4000`   | No           | Yes        |
 | `localhost:3000` / `api.example.com`  | No           | No         |
-| `app.vercel.app` / `api.onrender.com` | No           | No         |
+| `app.vercel.app` / `api.herokuapp.com` | No           | No         |
 
 When the frontend and API are on different sites, the refresh cookie is a **third-party cookie**. Browsers may block it even when `SameSite=None; Secure` is set. Access-token requests still work; refresh sessions do not reliably survive.
 
@@ -90,7 +90,7 @@ Browser localhost:3000
 server: {
   proxy: {
     '/api': {
-      target: 'https://felops-backend.onrender.com',
+      target: 'https://felops-6fae6a35a121.herokuapp.com',
       changeOrigin: true,
       secure: true,
     },
@@ -104,7 +104,7 @@ server: {
 async rewrites() {
   return [{
     source: '/api/:path*',
-    destination: 'https://felops-backend.onrender.com/api/:path*',
+    destination: 'https://felops-6fae6a35a121.herokuapp.com/api/:path*',
   }];
 }
 ```
@@ -131,7 +131,7 @@ Use the staging Backend. Do not add `localhost` to production unless there is a 
 
 `/auth/refresh` and `/auth/sign-out` reject Origins outside `CORS_ORIGINS` with `403 FORBIDDEN`.
 
-Also check `TRUST_PROXY`; if the Backend is behind Render and an additional proxy, `req.ip` and rate limiting depend on the real hop count.
+Also check `TRUST_PROXY`; if the Backend is behind Heroku's router and an additional proxy, `req.ip` and rate limiting depend on the real hop count.
 
 ### Secure cookie on localhost
 
@@ -153,7 +153,7 @@ No proxy is required; the cookie is first-party. Add `https://app.example.com` t
 ### Frontend-domain proxy
 
 ```text
-https://app.example.com/api/*  ->  https://felops-backend.onrender.com/api/*
+https://app.example.com/api/*  ->  https://felops-6fae6a35a121.herokuapp.com/api/*
 ```
 
 Vercel rewrite for a Vite app:

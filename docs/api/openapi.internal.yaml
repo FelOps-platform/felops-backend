@@ -8,12 +8,218 @@ info:
 servers:
   - url: http://localhost:3000
     description: Local
-  - url: https://felops-backend.onrender.com
+  - url: https://felops-6fae6a35a121.herokuapp.com
     description: Production
 tags:
+  - name: Internal
+    description: Internal AI Service catalog pull and Backend-owned tool execution
   - name: Webhooks
     description: Asynchronous event callbacks delivered by the AI Service
 paths:
+  /internal/catalog:
+    get:
+      tags:
+        - Internal
+      summary: Pull global action catalog
+      description: Returns the Backend-owned action catalog version and tool definitions for the AI
+        Service. Excludes deprecated tools by default; pass full=true to include deprecated tools.
+        Sorted deterministically by integration_key ASC, tool_key ASC.
+      operationId: getInternalCatalog
+      security:
+        - aiIdentityToken: []
+      parameters:
+        - name: full
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - "true"
+              - "false"
+            default: "false"
+      responses:
+        "200":
+          description: Global action catalog for the AI Service
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalCatalogResponse"
+              example:
+                catalog_version: 1
+                tools:
+                  - tool_key: shopify__get_order
+                    integration_key: shopify
+                    description: Fetch a Shopify order by order ID.
+                    input_schema:
+                      type: object
+                      properties:
+                        orderId:
+                          type: string
+                          minLength: 1
+                      required:
+                        - orderId
+                      additionalProperties: false
+                    side_effect: read-only
+                    version: 1
+                    deprecated: false
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "422":
+          description: Semantic or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  details:
+                    - field: full
+                      code: invalid_value
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /internal/workspaces/{workspaceId}/tools/call:
+    post:
+      tags:
+        - Internal
+      summary: Execute a catalog tool for a workspace agent
+      description: Validates workspace, agent, conversation, catalog tool, and arguments; replays matching
+        in-flight (202) or terminal side-effecting (200) receipts before enforcing live agent grant
+        and workspace availability (422 ACTION_UNAVAILABLE) for new runs or live read re-runs.
+        Enforces workspace-scoped idempotency (409 CONFLICT on cross-tool/agent/conversation reuse),
+        retries transient provider failures up to 3 total attempts (2 retries with 200ms/400ms
+        backoff) under a 20s total timeout, caps persisted provider results at 64 KB
+        (RESULT_TOO_LARGE), and invalidates the workspace connection on provider 401 auth failures.
+      operationId: callInternalTool
+      security:
+        - aiIdentityToken: []
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CallInternalToolRequest"
+            example:
+              agentId: 12
+              conversationId: 456
+              integrationKey: shopify
+              toolKey: shopify__get_order
+              arguments:
+                orderId: "1042"
+              idempotencyKey: sha256:6a0f8c1d2e3f4a5b
+      responses:
+        "200":
+          description: Tool execution finished (succeeded or failed)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalToolCallResultResponse"
+              examples:
+                succeeded:
+                  summary: Tool execution succeeded
+                  value:
+                    data:
+                      execution:
+                        id: 9001
+                        status: succeeded
+                        result:
+                          orderId: "1042"
+                          financialStatus: paid
+                failed:
+                  summary: Tool execution failed
+                  value:
+                    data:
+                      execution:
+                        id: 9001
+                        status: failed
+                        error:
+                          code: PROVIDER_ERROR
+                          message: Provider returned 500
+                          retryable: true
+        "202":
+          description: Duplicate idempotencyKey is currently running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalToolCallRunningResponse"
+              example:
+                data:
+                  execution:
+                    id: 9001
+                    status: running
+        "400":
+          $ref: "#/components/responses/MalformedRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          description: Workspace, agent, or conversation not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                workspaceNotFound:
+                  summary: Workspace does not exist
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      details:
+                        - resource: workspace
+                agentNotFound:
+                  summary: Agent does not exist in this workspace
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      details:
+                        - resource: agent
+                conversationNotFound:
+                  summary: Conversation does not exist for this workspace and agent
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      details:
+                        - resource: conversation
+        "409":
+          description: Idempotency key was already used for a different tool, agent, or conversation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: CONFLICT
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          description: Validation failure or unavailable action
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                validationError:
+                  summary: Schema, catalog tool, or tool arguments validation failure
+                  value:
+                    error:
+                      code: VALIDATION_ERROR
+                      details:
+                        - field: arguments.orderId
+                          code: invalid_type
+                actionUnavailable:
+                  summary: Tool is not granted to the agent or is disabled in workspace settings
+                  value:
+                    error:
+                      code: ACTION_UNAVAILABLE
+        "500":
+          $ref: "#/components/responses/InternalError"
   /webhooks/ai:
     post:
       tags:
@@ -146,6 +352,199 @@ components:
             invalid_format (ISO datetime/format), unrecognized_keys (unknown body field), custom
             (schema refinement)."
           example: invalid_type
+    NotFoundDetail:
+      type: object
+      required:
+        - resource
+      properties:
+        resource:
+          type: string
+          enum:
+            - user
+            - workspace
+            - integration
+            - connection
+            - action
+            - agent
+            - knowledge_source
+            - channel
+            - execution
+            - approval
+            - conversation
+          example: workspace
+    InternalCatalogTool:
+      type: object
+      required:
+        - tool_key
+        - integration_key
+        - description
+        - input_schema
+        - side_effect
+        - version
+        - deprecated
+      properties:
+        tool_key:
+          type: string
+          example: shopify__get_order
+        integration_key:
+          type: string
+          example: shopify
+        description:
+          type: string
+          example: Fetch a Shopify order by order ID.
+        input_schema:
+          type: object
+          additionalProperties: true
+          description: JSON Schema validating tool arguments.
+        side_effect:
+          type: string
+          enum:
+            - read-only
+            - side-effecting
+          example: read-only
+        version:
+          type: integer
+          minimum: 1
+          example: 1
+        deprecated:
+          type: boolean
+          example: false
+    InternalCatalogResponse:
+      type: object
+      required:
+        - catalog_version
+        - tools
+      properties:
+        catalog_version:
+          type: integer
+          minimum: 1
+          example: 1
+        tools:
+          type: array
+          items:
+            $ref: "#/components/schemas/InternalCatalogTool"
+    CallInternalToolRequest:
+      type: object
+      properties:
+        agentId:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        conversationId:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        integrationKey:
+          type: string
+          minLength: 1
+          maxLength: 50
+        toolKey:
+          type: string
+          minLength: 1
+          maxLength: 100
+        arguments:
+          type: object
+          additionalProperties: {}
+        idempotencyKey:
+          type: string
+          minLength: 1
+          maxLength: 255
+      required:
+        - agentId
+        - conversationId
+        - integrationKey
+        - toolKey
+        - arguments
+        - idempotencyKey
+      additionalProperties: false
+    InternalToolExecutionError:
+      type: object
+      required:
+        - code
+        - message
+        - retryable
+      properties:
+        code:
+          type: string
+          example: PROVIDER_ERROR
+        message:
+          type: string
+          example: Provider returned 500
+        retryable:
+          type: boolean
+          example: true
+    InternalToolExecutionSucceeded:
+      type: object
+      required:
+        - id
+        - status
+        - result
+      properties:
+        id:
+          type: integer
+          example: 9001
+        status:
+          type: string
+          enum:
+            - succeeded
+        result:
+          type: object
+          additionalProperties: true
+    InternalToolExecutionFailed:
+      type: object
+      required:
+        - id
+        - status
+        - error
+      properties:
+        id:
+          type: integer
+          example: 9001
+        status:
+          type: string
+          enum:
+            - failed
+        error:
+          $ref: "#/components/schemas/InternalToolExecutionError"
+    InternalToolExecutionRunning:
+      type: object
+      required:
+        - id
+        - status
+      properties:
+        id:
+          type: integer
+          example: 9001
+        status:
+          type: string
+          enum:
+            - running
+    InternalToolCallResultResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          required:
+            - execution
+          properties:
+            execution:
+              oneOf:
+                - $ref: "#/components/schemas/InternalToolExecutionSucceeded"
+                - $ref: "#/components/schemas/InternalToolExecutionFailed"
+    InternalToolCallRunningResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          required:
+            - execution
+          properties:
+            execution:
+              $ref: "#/components/schemas/InternalToolExecutionRunning"
     AiWebhookEvent:
       type: object
       properties:

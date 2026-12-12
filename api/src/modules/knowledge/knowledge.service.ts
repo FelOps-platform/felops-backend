@@ -90,20 +90,20 @@ export async function listKnowledgeSources(
 export async function getKnowledgeSource(
   input: KnowledgeSourceScopeInput,
 ): Promise<KnowledgeSourceDetailDto> {
-  await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId });
-
-  const source = await findKnowledgeSourceById({
-    workspaceId: input.workspaceId,
-    sourceId: input.sourceId,
-  });
+  const [, source, assignedAgents] = await Promise.all([
+    assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId }),
+    findKnowledgeSourceById({
+      workspaceId: input.workspaceId,
+      sourceId: input.sourceId,
+    }),
+    listAssignedAgentsForSource({
+      workspaceId: input.workspaceId,
+      sourceId: input.sourceId,
+    }),
+  ]);
   if (!source) {
     throw knowledgeSourceNotFound();
   }
-
-  const assignedAgents = await listAssignedAgentsForSource({
-    workspaceId: input.workspaceId,
-    sourceId: input.sourceId,
-  });
 
   return toKnowledgeSourceDetailDto({ source, assignedAgents });
 }
@@ -175,12 +175,13 @@ export async function retryKnowledgeSource(
 }
 
 export async function deleteKnowledgeSource(input: KnowledgeSourceScopeInput): Promise<void> {
-  await assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId });
-
-  const source = await findKnowledgeSourceById({
-    workspaceId: input.workspaceId,
-    sourceId: input.sourceId,
-  });
+  const [, source] = await Promise.all([
+    assertOwnedWorkspace({ userId: input.userId, workspaceId: input.workspaceId }),
+    findKnowledgeSourceById({
+      workspaceId: input.workspaceId,
+      sourceId: input.sourceId,
+    }),
+  ]);
   if (!source) {
     throw knowledgeSourceNotFound();
   }
