@@ -5,7 +5,7 @@ import { ConflictError, NotFoundError } from '../../errors/app-error.js';
 import {
   purgeKnowledgeSource,
   retryKnowledgeSourceIngestion,
-} from '../../infra/ai-service/knowledge-client.js';
+} from '../../infra/ai-service/knowledge/knowledge-client.js';
 import { createPresignedDownloadUrl, deleteObject } from '../../infra/storage/object-storage.js';
 import { buildPaginationMeta } from '../../shared/pagination.js';
 import type { PaginationMeta } from '../../shared/pagination.js';

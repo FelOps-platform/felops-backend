@@ -4,7 +4,7 @@ import { buildPaginationMeta } from '../../shared/pagination.js';
 import type { PaginationMeta } from '../../shared/pagination.js';
 import { findAgentById } from '../agents/agents.repository.js';
 import { assertOwnedWorkspace } from '../workspaces/workspaces.service.js';
-import { getActionCatalog } from './action-catalog.js';
+import { getActionCatalog } from '../actions/action-catalog.js';
 import { toExecutionSummaryDto } from './executions.mapper.js';
 import type { ExecutionSummaryDto } from './executions.mapper.js';
 import { countExecutions, listExecutions } from './executions.repository.js';

@@ -2,7 +2,7 @@
 
 An agent combines instructions, actions, knowledge, and approval requirements.
 
-> **Status:** Implemented for all 8 workspace-scoped CRUD, name-availability, and assignment endpoints (`api/src/modules/agents/`, synced to `docs/api/openapi.client.yaml`). Turn configuration (`agent_config`) assembly remains planned for the AI turns sprint.
+> **Status:** Implemented for all 8 workspace-scoped CRUD, name-availability, and assignment endpoints (`api/src/modules/agents/`, synced to `docs/api/openapi.client.yaml`) and live `agent_config` assembly (`api/src/modules/agents/services/agent-config.service.ts`). Turn dispatch endpoints remain planned for the AI turns sprint.
 
 Action availability is owned by [Actions](actions.md); source readiness by [Knowledge](knowledge.md); approval decisions by [Approvals](approvals.md).
 

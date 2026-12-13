@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { validate } from '../../middleware/validate.js';
-import { listAgentExecutionsHandler } from '../actions/executions.controller.js';
-import { listExecutionsQuerySchema } from '../actions/executions.schemas.js';
+import { listAgentExecutionsHandler } from '../executions/executions.controller.js';
+import { listExecutionsQuerySchema } from '../executions/executions.schemas.js';
+import { listAgentApprovalsHandler } from '../approvals/approvals.controller.js';
+import { listAgentApprovalsQuerySchema } from '../approvals/approvals.schemas.js';
 import { workspaceParamsSchema } from '../workspaces/workspaces.schemas.js';
 import {
   checkAgentNameAvailabilityHandler,
@@ -52,6 +54,11 @@ agentsRouter.get(
   '/:agentId/executions',
   validate({ params: agentParamsSchema, query: listExecutionsQuerySchema }),
   listAgentExecutionsHandler,
+);
+agentsRouter.get(
+  '/:agentId/approvals',
+  validate({ params: agentParamsSchema, query: listAgentApprovalsQuerySchema }),
+  listAgentApprovalsHandler,
 );
 agentsRouter.put(
   '/:agentId/actions',

@@ -1,6 +1,6 @@
 # Implementation plan: Actions & Approvals
 
-- **Status:** In Progress
+- **Status:** Done
 - **Created:** 2026-12-07
 - **Brief:** [brief.md](brief.md)
 - **Issue:** [Notion — Actions & Approvals](https://app.notion.com/p/Actions-Approvals-42315d65fe7c811c9950da7097f07ec7)
@@ -63,7 +63,7 @@ Deliver workspace Actions, Executions, and Approvals APIs (7 client routes), int
 | 2 | `GET .../agents/:agentId/executions` | `listAgentExecutions` | `200` list | `401`, `404`, `422` |
 | 3 | `POST /webhooks/ai` (extended) | `receiveAiWebhook` | `204` | `401`, `422` |
 | 3 | `GET .../agents/:agentId/approvals` | `listAgentApprovals` | `200` list | `401`, `404`, `422` |
-| 3 | `POST .../approvals/:approvalId/decision` | `decideApproval` | `202` `{ approval, jobId }` | `401`, `404`, `409 ALREADY_DECIDED`, `422`, `502`, `503` |
+| 3 | `POST .../approvals/:approvalId/decision` | `decideApproval` | `202` approval | `401`, `404`, `409 ALREADY_DECIDED`, `422`, `502`, `503` |
 
 ### New payload shapes
 
@@ -73,7 +73,7 @@ Deliver workspace Actions, Executions, and Approvals APIs (7 client routes), int
 
 ```jsonc
 // GET .../agents/:agentId/approvals (?page&limit&status=pending|decided|approved|rejected)
-// POST .../approvals/:approvalId/decision (body: { decision, note? } -> 202 { approval, jobId })
+// POST .../approvals/:approvalId/decision (body: { decision, note? } -> 202 { data: approval })
 {
   "id": "550e8400-e29b-41d4-a716-446655440000",
   "agentId": 7,
@@ -222,7 +222,7 @@ sequenceDiagram
   API->>DB: Build live agent_config (enabled tools + ready sources)
   API->>AI: POST /workspaces/:id/approvals/:id/decision
   alt AI returns 202 { job_id }
-    API-->>User: 202 { approval, jobId }
+    API-->>User: 202 { data: approval }
   else AI returns 502 / 503
     API->>DB: Compensating UPDATE back to pending
     API-->>User: 502 / 503
@@ -293,7 +293,7 @@ Each slice ships as one independently green PR tested offline on PGlite (`create
 
 ### Slice 3 — Approvals webhooks, queue & decisions (`feat/approvals`)
 
-- [ ] **Pending** · **Depends on:** Slice 2 · **Satisfies:** `AC-6`, `AC-7`, `AC-8`
+- [x] **Done** · **Depends on:** Slice 2 · **Satisfies:** `AC-6`, `AC-7`, `AC-8`
 
 **Scope**
 - Shared `buildAgentConfig` helper (`modules/agents/`)
@@ -307,11 +307,14 @@ Each slice ships as one independently green PR tested offline on PGlite (`create
 - Pending vs. decided queue sorting and live `agent_config` filtering
 - Concurrent decision `409 ALREADY_DECIDED` and `502`/`503` rollback to `pending`
 
+**Session notes**
+- Passed lint, typecheck, format, 26 test files / 206 tests on PGlite, build, `openapi:check`, docs/harness checks, and independent fresh-eyes review (verdict: `pass`, 4 minor findings resolved).
+
 ## 5. Risks, deploy order & rollback
 
 **Risks & mitigations**
 - **Spec 1A drift:** `provider-registry.ts` matches the internal hooks in the Integrations & Shopify spec.
-- **Double decisions / AI outages:** Atomic `WHERE status = 'pending'` claim + compensating revert on `502`/`503`.
+- **Double decisions / AI outages:** Atomic `WHERE status = 'pending'` claim + compensating revert on `502`/`503` (unlikely edge case: if Postgres also fails during the compensating revert, the row stays decided without an AI dispatch; defer transactional outbox worker to post-MVP). Relies on `felops-ai` deduplicating repeated `POST .../decision` calls by `approval_id` (tracked in [contract-updates-pending.md](../../ai-service-integration/contract-updates-pending.md)).
 - **Stranded `running` rows:** Catch-all finalizer, shared 20s `AbortSignal.timeout`, and `api/scripts/reap-stale-running-executions.sql` for post-crash cleanup.
 - **Zod 4 OpenAPI errors:** Ban `.transform()` on exported schemas; gated by `openapi:check`.
 

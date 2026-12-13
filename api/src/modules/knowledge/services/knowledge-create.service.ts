@@ -3,7 +3,7 @@ import { unlink } from 'node:fs/promises';
 import { getLogger } from '../../../config/logger.js';
 import { ConflictError } from '../../../errors/app-error.js';
 import { extractPgCode, PG_ERROR_CODES } from '../../../errors/error-normalizer.js';
-import { dispatchKnowledgeSource } from '../../../infra/ai-service/knowledge-client.js';
+import { dispatchKnowledgeSource } from '../../../infra/ai-service/knowledge/knowledge-client.js';
 import {
   createPresignedDownloadUrl,
   deleteObject,

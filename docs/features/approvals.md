@@ -2,7 +2,7 @@
 
 Approvals gate actions whose agent action grant requires review before execution.
 
-> **Status:** Planned design. No API behavior is implemented unless source code proves otherwise.
+> **Status:** Implemented for agent approval queues, decision dispatch, and `approval.required` / `approval.resolved` webhooks (`api/src/modules/approvals/`, `api/src/modules/webhooks/`, synced to `docs/api/openapi.client.yaml` and `docs/api/openapi.internal.yaml`).
 
 Approval requirements originate from agent action grants configured in [Agents](agents.md) (with workspace availability owned by [Actions](actions.md)).
 
@@ -43,7 +43,7 @@ Approval requirements originate from agent action grants configured in [Agents](
   1. The user submits `approved` or `rejected`, with an optional note.
   2. The frontend sends `POST /workspaces/{workspace_id}/approvals/{approval_id}/decision`.
   3. The Backend forwards `POST /workspaces/{workspace_id}/approvals/{approval_id}/decision` to the AI Service with `decision`, `approver_id`, optional `note`, and current `agent_config`.
-  4. The AI Service returns `202` with a `job_id`.
+  4. The AI Service returns `202` with a `job_id`; the Backend returns `202` with the updated approval (keeping the internal AI `job_id` out of the client response).
   5. If approved, the AI Service calls `POST /internal/workspaces/{workspace_id}/tools/call`.
   6. If rejected, it skips execution and informs the user.
   7. The AI Service emits `approval.resolved` and sends the `message.final` webhook.
@@ -77,6 +77,7 @@ stateDiagram-v2
 
 - Approval expiry and reminders.
 - Role-based approval authority.
+- Transactional outbox worker for approval dispatch: in the MVP, if an AI Service dispatch fails (`502`/`503`) *and* PostgreSQL also fails during the compensating revert back to `pending`, the row remains stuck in `approved`/`rejected` even though the AI Service never received the decision. This unlikely double-failure edge case can be resolved later with an outbox worker if needed.
 
 ## 4. Decisions
 
